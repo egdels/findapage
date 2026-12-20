@@ -62,8 +62,14 @@ class DocumentView(private val scope: CoroutineScope, private val openElsewhere:
     }
 
     fun show(document: Document, texts: TextFiles, query: SearchQuery, page: Int) {
-        if (document.path == this.document?.path && document.place == this.document?.place) {
-            if (query != this.query) search(document, texts, query, null)
+        val now = this.document
+        if (document.path == now?.path && document.fileSize == now.fileSize && document.modified == now.modified) {
+            this.document = document
+            // Its pages may have been read off their pictures meanwhile.
+            if (source != null && !failure.isVisible && (query != this.query || document.place != now.place)) {
+                pages.update(document, texts)
+                search(document, texts, query, null)
+            }
             return
         }
         close()

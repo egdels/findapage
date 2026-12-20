@@ -87,6 +87,9 @@ class WindowTrial {
         }
         for (i in 1..3) Pdfs.write(share.resolve("Scan $i.pdf"), emptyList())
         Files.writeString(share.resolve("Kaputt.pdf"), "x")
+        val letter = listOf("Stadt Musterhausen", "", "Garantieschein für die Waschmaschine", "Bitte bewahren Sie ihn auf.", "Mit freundlichen Grüßen")
+        for (i in 1..2) Scans.write(share.resolve("Foto $i.pdf"), listOf(letter, letter), turn = 90 * i)
+        System.setProperty("findapage.battery", "true")
         Platform.startup {}
         val desk = Desk(folder.root.toPath().resolve("data"))
         val scope = CoroutineScope(SupervisorJob() + Fx)
@@ -95,8 +98,17 @@ class WindowTrial {
             waitFor("Choose folder")
             picture("welcome")
             desk.add(share)
-            waitFor("9 documents")
+            waitFor("11 documents")
+            waitFor("Read now")
             picture("folders")
+            fx { (nodes(scene.root).first { it is Labeled && it.text == "Read now" } as javafx.scene.control.Button).fire() }
+            waitFor("Recognizing text")
+            picture("recognizing")
+            fx { (scene.lookup(".search") as TextField).text = "garantieschein" }
+            waitFor("2 documents")
+            press(KeyCode.DOWN)
+            waitFor("Hit 1 of 2")
+            picture("recognized")
             fx { (scene.lookup(".search") as TextField).text = "rechnung" }
             waitFor("5 documents")
             press(KeyCode.DOWN)

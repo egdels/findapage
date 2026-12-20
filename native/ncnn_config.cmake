@@ -33,7 +33,7 @@ findapage_ncnn_set(NCNN_INT8 OFF)
 findapage_ncnn_set(NCNN_BF16 OFF)
 findapage_ncnn_set(NCNN_WEIGHT_QUANT OFF)
 # For 64 bit only: with it NCNN does not compile for armeabi-v7a.
-if(ANDROID_ABI STREQUAL "arm64-v8a")
+if(ANDROID_ABI STREQUAL "arm64-v8a" OR (NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64"))
     findapage_ncnn_set(NCNN_ARM82 ON)
 else()
     findapage_ncnn_set(NCNN_ARM82 OFF)

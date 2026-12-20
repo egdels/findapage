@@ -3,7 +3,7 @@
 #
 # libfindapage_ncnn: the reduced NCNN, linked statically, and the JNI bridge
 # behind de.schliweb.findapage.core.ocr.NcnnNet. Built by scripts/build_ncnn.sh
-# for the phone (one .so per ABI) and for this machine (the eval tool).
+# for the phone (one .so per ABI) and for this computer (the desktop app).
 
 cmake_minimum_required(VERSION 3.22)
 project(findapage_ncnn CXX)
@@ -22,7 +22,14 @@ if(ANDROID)
     target_link_options(findapage_ncnn PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL
                                            -Wl,--build-id=none -Wl,-z,max-page-size=16384)
 else()
-    find_package(JNI REQUIRED)
-    target_include_directories(findapage_ncnn PRIVATE ${JNI_INCLUDE_DIRS})
+    # Only the headers: jni.h needs no library, and AWT is not used.
+    file(GLOB _jni_system "$ENV{JAVA_HOME}/include/*/jni_md.h")
+    get_filename_component(_jni_system "${_jni_system}" DIRECTORY)
+    target_include_directories(findapage_ncnn PRIVATE "$ENV{JAVA_HOME}/include" "${_jni_system}")
     target_link_libraries(findapage_ncnn PRIVATE ncnn)
+    if(APPLE)
+        target_link_options(findapage_ncnn PRIVATE -Wl,-dead_strip)
+    else()
+        target_link_options(findapage_ncnn PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -static-libstdc++ -static-libgcc)
+    endif()
 endif()

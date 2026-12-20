@@ -11,25 +11,23 @@ import android.net.Uri
 import de.schliweb.findapage.core.Document
 import de.schliweb.findapage.core.RecognizedPage
 import de.schliweb.findapage.core.Recognizer
+import de.schliweb.findapage.core.ocr.NcnnModels
 import de.schliweb.findapage.core.ocr.NcnnNet
 import de.schliweb.findapage.core.ocr.OcrEngine
-import de.schliweb.findapage.core.ocr.OcrModel
-import de.schliweb.findapage.core.ocr.OcrModels
-import de.schliweb.findapage.core.ocr.Tensor
 import de.schliweb.findapage.core.ocr.Vocab
+import de.schliweb.findapage.core.ocr.isBlank
+import de.schliweb.findapage.core.ocr.readingScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.io.IOException
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sqrt
 
 /** Reads pages as pictures with PP-OCRv5. Holds about 300 megabytes from the first page until [close]. */
 class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
-    private val models = lazy { AssetModels(context) }
-    private val engine = lazy { OcrEngine(models.value, DETECTION_SIDE, READERS) }
+    private val models = lazy { models(context) }
+    private val engine = lazy { OcrEngine(models.value, NcnnModels.DETECTION_SIDE, READERS) }
 
     var count = 0
         private set
@@ -65,32 +63,15 @@ class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
             return RecognizedPage("", emptyList())
         }
         return try {
-            if (isBlank(bitmap)) return RecognizedPage("", emptyList())
-            RecognizedPage.of(engine.value.recognize(BitmapPageImage(bitmap)))
+            val image = BitmapPageImage(bitmap)
+            if (image.isBlank()) RecognizedPage("", emptyList()) else RecognizedPage.of(engine.value.recognize(image))
         } finally {
             bitmap.recycle()
         }
     }
 
-    /** The back of a sheet, or an empty one: nothing that stands out from the paper. */
-    private fun isBlank(bitmap: Bitmap): Boolean {
-        val small = Bitmap.createScaledBitmap(bitmap, max(1, bitmap.width / 8), max(1, bitmap.height / 8), true)
-        val pixels = IntArray(small.width * small.height)
-        small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
-        var darkest = 255
-        var brightest = 0
-        for (pixel in pixels) {
-            val green = pixel shr 8 and 0xFF
-            darkest = min(darkest, green)
-            brightest = max(brightest, green)
-        }
-        return brightest - darkest < BLANK
-    }
-
-    /** A4 at 200 dpi. Smaller pages as large as that, long receipts and posters with bounds. */
     private fun picture(page: PdfRenderer.Page): Bitmap {
-        val long = max(page.width, page.height).toDouble()
-        val scale = min(max(LONG_SIDE / long, DPI / 72), sqrt(MAX_PIXELS / (page.width.toDouble() * page.height)))
+        val scale = readingScale(page.width.toDouble(), page.height.toDouble())
         val bitmap = Bitmap.createBitmap(max(1, (page.width * scale).toInt()), max(1, (page.height * scale).toInt()), Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.WHITE)
         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -102,40 +83,17 @@ class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
         if (models.isInitialized()) models.value.close()
     }
 
-    private class AssetModels(private val context: Context) : OcrModels, AutoCloseable {
-        private val detectorNet = NcnnNet.fromAssets(context.assets, "$DIRECTORY/det", threads = 2)
-
-        // One thread each: the engine reads several lines at once.
-        private val recognizerNet = NcnnNet.fromAssets(context.assets, "$DIRECTORY/$LATIN", threads = 1)
-
-        override val detector = OcrModel { input ->
-            val out = detectorNet.run(input)
-            Tensor(out.data, longArrayOf(1, 1, out.height.toLong(), out.width.toLong()))
-        }
-        override val recognizer = OcrModel { input ->
-            val out = recognizerNet.run(input)
-            Tensor(out.data, longArrayOf(1, out.height.toLong(), out.width.toLong()))
-        }
-        override val vocab = context.assets.open("$DIRECTORY/${LATIN}_dict.txt").bufferedReader().useLines { Vocab.fromLines(it) }
-
-        private fun NcnnNet.run(input: Tensor) = run(input.data, input.shape[1].toInt(), input.shape[2].toInt(), input.shape[3].toInt())
-
-        override fun close() {
-            detectorNet.close()
-            recognizerNet.close()
-        }
-    }
-
     private companion object {
-        const val DIRECTORY = "paddleocr"
-        const val LATIN = "latin_PP-OCRv5_mobile_rec"
-
-        /** Half the memory of 1920, and on letters nothing lost. */
-        const val DETECTION_SIDE = 960
         const val READERS = 4
-        const val BLANK = 8
-        const val DPI = 200.0
-        const val LONG_SIDE = 2339.0
-        const val MAX_PIXELS = 8_000_000.0
+
+        fun models(context: Context): NcnnModels {
+            fun net(name: String, threads: Int) = NcnnNet.fromAssets(context.assets, "${NcnnModels.DIRECTORY}/$name", threads)
+            return NcnnModels(
+                net(NcnnModels.DETECTOR, threads = 2),
+                // One thread each: the engine reads several lines at once.
+                net(NcnnModels.RECOGNIZER, threads = 1),
+                context.assets.open("${NcnnModels.DIRECTORY}/${NcnnModels.VOCAB}").bufferedReader().useLines { Vocab.fromLines(it) },
+            )
+        }
     }
 }

@@ -29,10 +29,11 @@ Needs Android 15 or later, where the system can read the text of a PDF.
 
 `desktop/` is the beginning of an app for macOS, Windows and Linux. It
 searches folders on the computer and on connected shares, such as a NAS.
-So far it has been tried on macOS only and reads no text off pictures.
-PDFs are opened by a separate process that on macOS has no access to the
+So far it has been tried on macOS only. Text is read off pictures while the
+computer is plugged in, or at once when asked to. PDFs are opened by a separate process that on macOS has no access to the
 network or to your files.
 
+    scripts/build_ncnn.sh desktop  # needs cmake
     ./gradlew :desktop:run         # needs JDK 25
 
 ## What is not protected

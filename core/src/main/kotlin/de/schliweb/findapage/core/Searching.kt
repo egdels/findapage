@@ -46,6 +46,7 @@ class Searching(contents: Flow<Archive.Contents>, scope: CoroutineScope, private
     private val taps = MutableStateFlow(Taps())
 
     private val index = contents.map(::SearchIndex)
+    private var offered = "" to emptyList<Offer>()
 
     private class Found(val index: SearchIndex, val query: SearchQuery, val text: String, val offers: List<Offer>)
 
@@ -55,10 +56,12 @@ class Searching(contents: Flow<Archive.Contents>, scope: CoroutineScope, private
         .transformLatest { (index, text) ->
             val query = SearchQuery(text)
             if (query.isEmpty) return@transformLatest emit(null)
-            emit(Found(index, query, text, emptyList()))
+            // While documents come in, the words offered before stay until there are new ones.
+            emit(Found(index, query, text, offered.takeIf { it.first == text }?.second.orEmpty()))
             delay(OFFERS_AFTER_MS)
             val offers = timed("similar words") { index.offers(query) }
             trace("${offers.size} similar of ${index.vocabularySize} words")
+            offered = text to offers
             emit(Found(index, query, text, offers))
         }
 

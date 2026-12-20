@@ -24,6 +24,7 @@ internal object Say {
     const val DRAW = 3
     const val LETTERS = 4
     const val CLOSE = 5
+    const val SIZE = 6
 
     // Answers
     const val HELLO = 20
@@ -59,6 +60,16 @@ private class PdfWorker(private val pdfium: Pdfium, private val input: DataInput
                     Say.OPEN -> open()
                     Say.DRAW -> draw()
                     Say.LETTERS -> letters()
+                    Say.SIZE -> {
+                        val size = open?.page(input.readInt()) { it.width to it.height }
+                        if (size == null) {
+                            answer(Say.DAMAGED)
+                        } else {
+                            answer(Say.DONE)
+                            output.writeFloat(size.first)
+                            output.writeFloat(size.second)
+                        }
+                    }
                     Say.CLOSE -> {
                         open?.close()
                         open = null

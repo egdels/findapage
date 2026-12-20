@@ -3,6 +3,7 @@ build/
 .kotlin/
 app/src/main/jniLibs/
 app/libs/
+desktop/native/
 local.properties
 .idea/
 *.iml

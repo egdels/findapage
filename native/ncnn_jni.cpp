@@ -65,7 +65,7 @@ void throwIllegalState(JNIEnv* env, const std::string& message) {
 
 extern "C" {
 
-// 0 on the desktop: there are no assets, the eval tool loads files.
+// 0 on the desktop: there are no assets, it loads files.
 JNIEXPORT jlong JNICALL Java_de_schliweb_findapage_core_ocr_NcnnNet_nativeLoadAssets(
         JNIEnv* env, jclass, jobject assetManager, jstring paramPath, jstring binPath, jint threads) {
 #ifdef __ANDROID__

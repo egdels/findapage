@@ -3,7 +3,9 @@
 
 package de.schliweb.findapage.desktop
 
+import de.schliweb.findapage.core.Silence
 import de.schliweb.findapage.core.State
+import de.schliweb.findapage.core.silence
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -34,6 +36,26 @@ class DeskTest {
             desk.text.value = "rechnung"
             assertEquals(1, desk.results.first { it != null }!!.count)
             assertThrows(Desk.AlreadyRunning::class.java) { Desk(root.resolve("data")) }
+        }
+    }
+
+    @Test
+    fun textComesOffPictures() = runBlocking<Unit> {
+        Scans.write(root.resolve("share/Scan.pdf"), listOf(listOf("Stromrechnung für Januar", "Der Betrag ist sofort fällig.", "Mit freundlichen Grüßen")))
+        try {
+            System.setProperty("findapage.battery", "true")
+            Desk(root.resolve("data")).use { desk ->
+                desk.add(root.resolve("share"))
+                desk.settled()
+                assertEquals(listOf(Silence.WAITING), desk.contents.value.documents.map { it.silence })
+                desk.recognizeNow()
+                desk.settled()
+                assertEquals(listOf(null), desk.contents.value.documents.map { it.silence })
+                desk.text.value = "stromrechnung"
+                assertEquals(1, desk.results.first { it != null }!!.count)
+            }
+        } finally {
+            System.clearProperty("findapage.battery")
         }
     }
 

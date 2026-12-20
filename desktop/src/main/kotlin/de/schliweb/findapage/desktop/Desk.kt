@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -57,6 +58,9 @@ class Desk(directory: Path) : AutoCloseable {
     val contents = archive.contents
     val progress = archive.progress
 
+    /** Pages read off their pictures, null while that rests. */
+    val recognizing = archive.recognizing
+
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded
     private val _away = MutableStateFlow(emptyList<Folder>())
@@ -68,13 +72,86 @@ class Desk(directory: Path) : AutoCloseable {
     val results = searching.results
     fun choose(choice: Searching.Choice) = searching.choose(choice)
 
-    /** What works on the archive now. A newer wish ends a scan: it goes on
-     *  afterwards where it stopped. */
+    /** What works on the archive now: a scan and after it the reading of
+     *  pictures. A newer wish ends it: it goes on afterwards where it stopped. */
     private var work: Job = scope.launch {
         archive.load()
         _loaded.value = true
         scan()
+        recognize()
     }
+
+    /** "Stop" holds until the next start or "Read now", which counts on battery too. */
+    @Volatile
+    private var stopped = false
+
+    @Volatile
+    private var asked = false
+
+    /** Waits for the plug: pages are there, but the battery is not used up for them. */
+    @Volatile
+    private var waitsForPower = false
+
+    init {
+        scope.launch {
+            while (true) {
+                delay(LOOK_AT_POWER_MS)
+                if (waitsForPower && !onBattery()) {
+                    recognizeAgain()
+                } else if (recognizing.value != null && !asked && onBattery()) {
+                    // The plug was pulled.
+                    work().cancelAndJoin()
+                    waitsForPower = true
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun work() = work
+
+    @Synchronized
+    private fun recognizeAgain() {
+        val before = work
+        waitsForPower = false
+        work = scope.launch {
+            before.join()
+            recognize()
+        }
+    }
+
+    fun recognizeNow() {
+        asked = true
+        stopped = false
+        recognizeAgain()
+    }
+
+    fun stopRecognizing() {
+        stopped = true
+        asked = false
+        if (recognizing.value != null) work().cancel()
+    }
+
+    private suspend fun recognize() {
+        if (stopped || contents.value.documents.none { it.waitsForRecognition }) return
+        if (!asked && onBattery()) {
+            waitsForPower = true
+            return
+        }
+        val started = System.nanoTime()
+        val before = waiting()
+        try {
+            // About 300 megabytes while it runs.
+            DiskPictureReader().use { archive.recognize(it) }
+        } catch (e: LinkageError) {
+            trace("the text recognition does not start: ${e.javaClass.simpleName}")
+        } finally {
+            trace("recognition: ${before - waiting()} pages in ${(System.nanoTime() - started) / 1_000_000} ms, ${waiting()} wait")
+        }
+        asked = false
+    }
+
+    private fun waiting() = contents.value.documents.sumOf { it.waiting ?: 0 }
 
     fun add(folder: Path) = change { archive.add(DiskFileSource.folder(folder)) }
 
@@ -95,6 +172,7 @@ class Desk(directory: Path) : AutoCloseable {
     @Synchronized
     private fun change(what: suspend () -> Unit) {
         val before = work
+        waitsForPower = false
         work = scope.launch {
             // A change itself is never broken off, only the scan behind it.
             withContext(NonCancellable) {
@@ -103,6 +181,7 @@ class Desk(directory: Path) : AutoCloseable {
                 what()
             }
             scan()
+            recognize()
         }
     }
 
@@ -122,17 +201,20 @@ class Desk(directory: Path) : AutoCloseable {
     }
 
     /** Waits for the scan to end: the tests. */
-    internal suspend fun settled() = work.join()
+    internal suspend fun settled() = work().join()
 
     /** What was read so far is kept. */
     override fun close() {
-        runBlocking { work.cancelAndJoin() }
-        scope.coroutineContext[Job]?.cancel()
+        runBlocking {
+            work().cancelAndJoin()
+            scope.coroutineContext[Job]?.cancelAndJoin()
+        }
         reader.close()
         lock.channel().close()
     }
 
     companion object {
+        private const val LOOK_AT_POWER_MS = 30_000L
         private const val AGAIN_AFTER_NS = 5L * 60 * 1_000_000_000
 
         fun inside(folder: Folder, path: String) = Paths.isUnder(path, folder.path)

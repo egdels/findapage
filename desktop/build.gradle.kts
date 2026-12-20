@@ -82,18 +82,41 @@ val fetchPdfium = tasks.register<FetchPdfium>("fetchPdfium") {
 val pdfiumName = if (isMac) "libpdfium.dylib" else if (isWindows) "pdfium.dll" else "libpdfium.so"
 val pdfium = layout.buildDirectory.file("pdfium/$pdfiumName").get().asFile.path
 
+val ncnnFolder = layout.projectDirectory.dir("native/$pdfiumPlatform")
+val ncnnName = if (isMac) "libfindapage_ncnn.dylib" else if (isWindows) "findapage_ncnn.dll" else "libfindapage_ncnn.so"
+val models = rootProject.layout.projectDirectory.dir("app/src/main/assets/paddleocr")
+
+/** The text recognition is built by a script, from the layers the models need. */
+val checkNcnn = tasks.register("checkNcnn") {
+    val layers = rootProject.layout.projectDirectory.file("native/layers.config").asFile
+    val stamp = ncnnFolder.file("ncnn.stamp").asFile
+    doLast {
+        val lines = layers.readLines().map { it.trimEnd() }.filter { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        val want = MessageDigest.getInstance("SHA-256").digest(lines.joinToString("") { "$it " }.toByteArray()).joinToString("") { "%02x".format(it) }
+        if (want != stamp.takeIf { it.exists() }?.readText()?.trim()) {
+            throw GradleException("libfindapage_ncnn is not built from the current native/layers.config: run scripts/build_ncnn.sh desktop")
+        }
+    }
+}
+val properties = mapOf(
+    "findapage.pdfium" to pdfium,
+    "findapage.ncnn.library" to ncnnFolder.file(ncnnName).asFile.path,
+    "findapage.models" to models.asFile.path,
+)
+
 val javafx = configurations.runtimeClasspath.map { all -> all.filter { it.name.startsWith("javafx-") } }
 val others = configurations.runtimeClasspath.map { all -> all.filter { !it.name.startsWith("javafx-") } }
 val appMain = "de.schliweb.findapage.desktop.MainKt"
-val javafxOptions = listOf("--add-modules", "javafx.controls", "--enable-native-access=javafx.graphics")
+val javafxOptions = listOf("--add-modules", "javafx.controls", "--enable-native-access=javafx.graphics,ALL-UNNAMED")
 
 tasks.register<JavaExec>("run") {
-    dependsOn(fetchPdfium)
+    dependsOn(fetchPdfium, checkNcnn)
     mainClass = appMain
     classpath = sourceSets.main.get().output + files(others)
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
     jvmArgumentProviders.add(ModulePath(files(javafx)))
-    jvmArgs(javafxOptions + "-Dfindapage.pdfium=$pdfium")
+    jvmArgs(javafxOptions)
+    systemProperties(properties)
     providers.gradleProperty("data").orNull?.let { jvmArgs("-Dfindapage.data=$it") }
 }
 
@@ -103,8 +126,8 @@ class ModulePath(@get:Classpath val jars: FileCollection) : CommandLineArgumentP
 
 tasks.test {
     useJUnit()
-    dependsOn(fetchPdfium)
-    systemProperty("findapage.pdfium", pdfium)
+    dependsOn(fetchPdfium, checkNcnn)
+    systemProperties(properties)
     // -Ptrial=FOLDER walks through the window, unseen, and puts pictures there.
     providers.gradleProperty("trial").orNull?.let {
         systemProperty("trial", it)
@@ -115,7 +138,10 @@ tasks.test {
 
 /** Everything the app consists of, for jpackage. */
 val parts = tasks.register<Sync>("parts") {
+    dependsOn(checkNcnn)
     from(tasks.jar, others, fetchPdfium)
+    from(ncnnFolder) { include(ncnnName) }
+    from(models) { into("paddleocr") }
     into(layout.buildDirectory.dir("parts"))
 }
 
@@ -135,7 +161,8 @@ tasks.register<Exec>("appImage") {
         "--module-path", files(javafx).asPath, "--add-modules", "javafx.controls,jdk.localedata",
         // bin/java stays: the PDF reader is started with it.
         "--jlink-options", "--strip-debug --no-man-pages --no-header-files --include-locales=en,de",
-        "--java-options", "--enable-native-access=javafx.graphics", "--java-options", "-Dfindapage.pdfium=\$APPDIR/$pdfiumName",
+        "--java-options", "--enable-native-access=javafx.graphics,ALL-UNNAMED", "--java-options", "-Dfindapage.pdfium=\$APPDIR/$pdfiumName",
+        "--java-options", "-Dfindapage.ncnn.library=\$APPDIR/$ncnnName", "--java-options", "-Dfindapage.models=\$APPDIR/paddleocr",
         "--java-options", "-Xmx1g",
     )
     if (isMac) arguments += listOf("--mac-package-identifier", "de.schliweb.findapage.desktop", "--icon", file("packaging/icon.icns").path)

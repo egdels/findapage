@@ -26,11 +26,14 @@ object Texts {
     const val SHOW = "Show in folder"
     const val PREVIOUS_HIT = "Previous hit"
     const val NEXT_HIT = "Next hit"
+    const val READ_NOW = "Read now"
+    const val STOP = "Stop"
     const val ALREADY = "FindAPage is running already."
 
     fun remove(name: String) = "Remove “$name”?"
     const val REMOVE_WHAT = "FindAPage forgets the text of these documents. The PDFs themselves stay where they are."
     fun reading(done: Int, all: Int) = "Reading $done of $all"
+    fun recognizing(done: Int, all: Int) = "Recognizing text: %,d of %,d pages".format(done, all)
     fun away(names: String) = "“$names” cannot be reached. What was read before can still be searched."
     fun documents(count: Int) = if (count == 1) "1 document" else "%,d documents".format(count)
     fun andSimilar(count: Int) = " and %,d similar".format(count)
@@ -41,16 +44,18 @@ object Texts {
     fun notSearchable(count: Int) = if (count == 1) "1 document is not searchable" else "%,d documents are not searchable".format(count)
 
     fun title(silence: Silence) = when (silence) {
-        Silence.WAITING, Silence.NO_TEXT -> "No text in it"
+        Silence.WAITING -> "Waiting for text recognition"
+        Silence.NO_TEXT -> "No text in it"
         Silence.LOCKED -> "Needs a password"
         Silence.UNREADABLE -> "Cannot be read"
         Silence.PARTLY -> "Some pages without text"
     }
 
     fun why(silence: Silence) = when (silence) {
-        Silence.WAITING, Silence.NO_TEXT -> "Pictures of pages only. This version cannot read text off pictures yet"
+        Silence.WAITING -> "Pictures of pages only. Their text is read while the computer is plugged in"
+        Silence.NO_TEXT -> "Nothing that can be read was found on the pages"
         Silence.LOCKED -> "FindAPage does not ask for passwords"
         Silence.UNREADABLE -> "Damaged, too large or not a PDF. Tried again when the file changes"
-        Silence.PARTLY -> "Searchable except for pages that are only pictures"
+        Silence.PARTLY -> "Searchable except for pages that are only pictures. They are read while the computer is plugged in"
     }
 }

@@ -143,6 +143,12 @@ class PagePane(private val scope: CoroutineScope) : Region() {
         change()
     }
 
+    /** The same file, with other text. */
+    fun update(document: Document, texts: TextFiles) {
+        this.document = document
+        this.texts = texts
+    }
+
     fun clear() {
         loader?.cancel()
         source = null

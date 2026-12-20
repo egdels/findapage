@@ -13,12 +13,11 @@ import kotlin.concurrent.write
  *
  * A model is two files with one base name: `<base>.ncnn.param` lists the
  * layers, `<base>.ncnn.bin` holds the weights. It runs on the CPU in single
- * precision; the native code fixes that. Any number of threads may [run]
+ * or, where it can, half precision; the native code fixes that. Any number of threads may [run]
  * at once; [close] waits for them and makes later runs fail.
  *
  * The library is found as `findapage_ncnn` on the phone. On the desktop the
- * system property [LIBRARY_PROPERTY] names the file (the eval tool's run
- * task sets it).
+ * system property [LIBRARY_PROPERTY] names the file.
  */
 class NcnnNet private constructor(private var handle: Long) : AutoCloseable {
     /** An output, flattened channel by channel, row by row; 1 for the dimensions it lacks. */

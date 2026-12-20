@@ -7,12 +7,14 @@
 # bridge native/ncnn_jni.cpp):
 #
 #   app/src/main/jniLibs/<abi>/libfindapage_ncnn.so   for the phone
+#   desktop/native/<system>/libfindapage_ncnn.{dylib,so} and ncnn.stamp, for this computer
 #   app/libs/ncnn.stamp   (hash of native/layers.config, checked by the app's build)
 #
 # All are build outputs and not committed. CPU only, no exceptions, no RTTI,
 # 16 KB pages.
 #
 #   ABIS="arm64-v8a x86_64" scripts/build_ncnn.sh   # default: all three
+#   scripts/build_ncnn.sh desktop                   # for this computer, needs JAVA_HOME
 #
 # Needs cmake and make, and for the phone the NDK (ANDROID_NDK_HOME, else
 # the one app/build.gradle.kts would use: the newest under
@@ -61,6 +63,34 @@ build() { # <name> <cmake arguments...>
     || { tail -n 40 "$work/$name.log" >&2; die "build failed for $name"; }
 }
 
+# Stamped with the layer list it was built from: the builds check the
+# stamp, so libraries older than a changed list fail the build instead of
+# crashing while loading a model. Only the layer lines count, so comments
+# leave the stamp as it is; the build.gradle.kts files hash the same way.
+stamp() { # <file>
+  mkdir -p "$(dirname "$1")"
+  grep -v '^[[:space:]]*#' "$repo/native/layers.config" | sed 's/[[:space:]]*$//' | grep -v '^$' | tr '\n' ' ' | sha256 >"$1"
+  echo "stamp: $(cat "$1")"
+}
+
+if [ "${1:-}" = desktop ]; then
+  case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=x64 ;; esac
+  case "$(uname -s)" in
+    Darwin) system=mac-$arch; file=libfindapage_ncnn.dylib; export MACOSX_DEPLOYMENT_TARGET=12.0 ;;
+    Linux) system=linux-$arch; file=libfindapage_ncnn.so ;;
+    *) die "not prepared for $(uname -s) yet" ;;
+  esac
+  flags="-g0 -ffile-prefix-map=$src=. -ffile-prefix-map=$work=."
+  build "$system" -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+  dest="$repo/desktop/native/$system"
+  mkdir -p "$dest"
+  cp "$work/$system/$file" "$dest/$file"
+  if [ "$(uname -s)" = Darwin ]; then strip -x "$dest/$file"; codesign --force --sign - "$dest/$file"; else strip --strip-all "$dest/$file"; fi
+  echo "$system: $(wc -c <"$dest/$file" | tr -d ' ') bytes"
+  stamp "$dest/ncnn.stamp"
+  exit 0
+fi
+
 abis="${ABIS:-arm64-v8a armeabi-v7a x86_64}"
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 [ -d "$sdk" ] || die "Android SDK not found (set ANDROID_HOME)"
@@ -82,11 +112,4 @@ for abi in $abis; do
   echo "$abi: $(wc -c <"$dest/libfindapage_ncnn.so" | tr -d ' ') bytes, sha256 $(sha256 <"$dest/libfindapage_ncnn.so")"
 done
 
-# Stamped with the layer list it was built from: the app's build checks the
-# stamp, so libraries older than a changed list fail the build instead of
-# crashing on the phone while loading a model. Only the layer lines count,
-# so comments (and their removal for the public copy) leave the stamp as it
-# is; app/build.gradle.kts hashes the same way.
-mkdir -p "$repo/app/libs"
-grep -v '^[[:space:]]*#' "$repo/native/layers.config" | sed 's/[[:space:]]*$//' | grep -v '^$' | tr '\n' ' ' | sha256 >"$repo/app/libs/ncnn.stamp"
-echo "stamp: $(cat "$repo/app/libs/ncnn.stamp")"
+stamp "$repo/app/libs/ncnn.stamp"

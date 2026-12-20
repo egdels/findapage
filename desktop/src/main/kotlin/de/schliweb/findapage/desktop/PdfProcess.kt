@@ -153,6 +153,15 @@ class PdfProcess : AutoCloseable {
         Drawn(ratio, wide, high, ByteBuffer.wrap(bytes(4 * wide * high)))
     }
 
+    /** Width and height of a page in points. */
+    fun size(page: Int): Pair<Float, Float> = ask({
+        writeByte(Say.SIZE)
+        writeInt(page)
+    }) { what ->
+        check(what)
+        (input.readFloat() to input.readFloat()).also { (width, height) -> if (!(width > 0 && height > 0 && width < 1e6f && height < 1e6f)) throw Damaged() }
+    }
+
     fun letters(page: Int): Letters = ask({
         writeByte(Say.LETTERS)
         writeInt(page)

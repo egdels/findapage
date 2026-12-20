@@ -50,15 +50,23 @@ import java.util.Date
 /** The search and its hits on the left, the document on the right. */
 class MainWindow(private val desk: Desk, private val scope: CoroutineScope, openElsewhere: (Path) -> Unit, showInFolder: (Path) -> Unit) : BorderPane() {
     private sealed interface Row {
-        class Heading(val title: String, val below: String) : Row
-        class Group(val silence: Silence, val count: Int, val open: Boolean) : Row
-        class Doc(val document: Document, val page: Int, val excerpt: Excerpt?, val inGroup: Boolean) : Row
+        data class Heading(val title: String, val below: String) : Row
+        data class Group(val silence: Silence, val count: Int, val open: Boolean, val readNow: Boolean) : Row
+        data class Doc(val document: Document, val page: Int, val excerpt: Excerpt?, val inGroup: Boolean) : Row
     }
 
     private val view = DocumentView(scope, openElsewhere, showInFolder)
     private val field = TextField().apply { promptText = Texts.SEARCH; accessibleText = Texts.SEARCH; styleClass += "search" }
     private val status = Label().apply { styleClass += "muted" }
     private val bar = ProgressBar().apply { maxWidth = Double.MAX_VALUE }
+    private val reading = Label().apply { styleClass += "muted" }
+    private val readingBar = ProgressBar().apply { maxWidth = Double.MAX_VALUE }
+    private val stop = Button(Texts.STOP).apply { styleClass += "link"; setOnAction { desk.stopRecognizing() } }
+    private val recognizing = VBox(
+        4.0,
+        BorderPane(null, null, stop, null, reading).apply { BorderPane.setAlignment(reading, Pos.CENTER_LEFT) },
+        readingBar,
+    )
     private val away = Label().apply { styleClass += "error"; isWrapText = true }
     private val count = Label().apply { styleClass += "count"; isWrapText = true }
     private val chips = FlowPane(6.0, 6.0).apply { alignment = Pos.CENTER_LEFT }
@@ -76,7 +84,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
         styleClass += "window"
         stylesheets += checkNotNull(javaClass.getResource("window.css")).toExternalForm()
         top = menus()
-        val left = VBox(8.0, field, status, bar, away, count, chips, list).apply { styleClass += "side"; minWidth = 260.0 }
+        val left = VBox(8.0, field, status, bar, recognizing, away, count, chips, list).apply { styleClass += "side"; minWidth = 260.0 }
         val split = SplitPane(left, view).apply { setDividerPositions(0.34) }
         SplitPane.setResizableWithParent(left, false)
         val welcome = VBox(
@@ -130,6 +138,19 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
                 show(bar, now != null && now.total > 0)
                 if (now != null) status.text = if (now.total == 0) Texts.LOOKING else Texts.reading(now.read, now.total)
                 if (now != null && now.total > 0) bar.progress = now.read.toDouble() / now.total
+            }
+        }
+        scope.launch(Fx) {
+            var before = false
+            desk.recognizing.collect { now ->
+                show(recognizing, now != null)
+                if (now != null) {
+                    reading.text = Texts.recognizing(now.read, now.total)
+                    readingBar.progress = now.read.toDouble() / maxOf(1, now.total)
+                }
+                // "Read now" is offered only while it rests.
+                if ((now != null) != before && desk.results.value == null) fill(null)
+                before = now != null
             }
         }
         scope.launch(Fx) {
@@ -202,8 +223,12 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
         val again = query == (found?.query ?: SearchQuery(""))
         query = found?.query ?: SearchQuery("")
         filling = true
-        // New documents while it reads: the list stays where it is.
-        list.items.setAll(rows)
+        // While documents come in only what changed is drawn anew, and the list stays where it is.
+        if (rows.size == list.items.size) {
+            for (i in rows.indices) if (list.items[i] != rows[i]) list.items[i] = rows[i]
+        } else {
+            list.items.setAll(rows)
+        }
         val at = if (selected == null) -1 else rows.indexOfFirst { it is Row.Doc && it.document.path == selected }
         if (at >= 0) list.selectionModel.select(at) else list.selectionModel.clearSelection()
         if (!again) list.scrollTo(0)
@@ -238,14 +263,14 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
         val now = desk.contents.value
         val rows = mutableListOf<Row>()
         for (folder in now.folders) rows += Row.Heading(folder.name, Texts.documents(now.documents.count { Desk.inside(folder, it.path) }))
-        // Pages are not read off their pictures yet: waiting is the same as no text.
         val silent = now.documents.filter { it.silence != null }.sortedByDescending { it.modified }
-            .groupBy { document -> document.silence!!.let { if (it == Silence.WAITING) Silence.NO_TEXT else it } }
+            .groupBy { it.silence }
         val none = silent.filterKeys { it != Silence.PARTLY }.values.sumOf { it.size }
         if (none > 0) rows += Row.Heading(Texts.notSearchable(none), Texts.FOUND_BY_NAME)
         for (silence in Silence.entries) {
             val these = silent[silence] ?: continue
-            rows += Row.Group(silence, these.size, silence in unfolded)
+            val first = silence == Silence.WAITING || silence == Silence.PARTLY && Silence.WAITING !in silent
+            rows += Row.Group(silence, these.size, silence in unfolded, first && desk.recognizing.value == null && desk.progress.value == null)
             if (silence in unfolded) these.mapTo(rows) { Row.Doc(it, 0, null, true) }
         }
         return rows
@@ -264,7 +289,9 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
             graphic = if (empty) null else when (row) {
                 null -> null
                 is Row.Heading -> VBox(2.0, Label(row.title).apply { styleClass += "title"; isWrapText = true }, muted(row.below))
-                is Row.Group -> VBox(2.0, Label("${if (row.open) "▾" else "▸"} ${Texts.title(row.silence)} · ${"%,d".format(row.count)}").apply { styleClass += "group" }, muted(Texts.why(row.silence)))
+                is Row.Group -> VBox(2.0, Label("${if (row.open) "▾" else "▸"} ${Texts.title(row.silence)} · ${"%,d".format(row.count)}").apply { styleClass += "group" }, muted(Texts.why(row.silence))).apply {
+                    if (row.readNow) children += Button(Texts.READ_NOW).apply { styleClass += "link"; setOnAction { desk.recognizeNow() } }
+                }
                 is Row.Doc -> VBox(3.0).apply {
                     children += Label(row.document.name).apply { styleClass += "doc"; textOverrun = javafx.scene.control.OverrunStyle.CENTER_ELLIPSIS }
                     row.excerpt?.let { children += marked(it) }
