@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Christian Kierdorf
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -54,6 +56,23 @@ android {
         disable += setOf("UseKtx", "ObsoleteSdkInt")
     }
 }
+
+// The libraries in src/main/jniLibs are stamped by scripts/build_ncnn.sh with
+// the list of layers they were built with. With one missing the app would
+// crash while loading a model, so a stale or missing stamp fails the build.
+val checkNcnn = tasks.register("checkNcnn") {
+    val layers = rootProject.layout.projectDirectory.file("native/layers.config").asFile
+    val stamp = layout.projectDirectory.file("libs/ncnn.stamp").asFile
+    doLast {
+        val lines = layers.readLines().map { it.trimEnd() }.filter { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        val text = lines.joinToString("") { "$it " }
+        val want = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        if (want != stamp.takeIf { it.exists() }?.readText()?.trim()) {
+            throw GradleException("libfindapage_ncnn is not built from the current native/layers.config: run scripts/build_ncnn.sh")
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkNcnn) }
 
 dependencies {
     implementation(project(":core"))

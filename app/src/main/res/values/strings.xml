@@ -34,9 +34,14 @@
     <string name="share">Share</string>
     <string name="cannot_open">This document cannot be opened.</string>
     <string name="no_text">No text in it</string>
+    <string name="waiting">Waiting for text recognition</string>
+    <string name="waiting_why">Pictures of pages only. Their text is read while the phone is charging</string>
+    <string name="recognize_now">Read now</string>
+    <string name="recognizing">Recognizing text: %1$d of %2$d pages</string>
+    <string name="stop">Stop</string>
     <string name="locked">Needs a password</string>
     <string name="unreadable">Cannot be read</string>
-    <string name="no_text_why">Pictures of pages only, such as scans without text recognition</string>
+    <string name="no_text_why">Nothing that can be read was found on the pages</string>
     <string name="locked_why">FindAPage does not ask for passwords</string>
     <string name="unreadable_why">Damaged, too large or not a PDF. Tried again when the file changes</string>
     <string name="found_by_name">They are found by their file names only.</string>

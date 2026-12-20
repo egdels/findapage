@@ -1,6 +1,8 @@
 build/
 .gradle/
 .kotlin/
+app/src/main/jniLibs/
+app/libs/
 local.properties
 .idea/
 *.iml

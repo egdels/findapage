@@ -13,18 +13,20 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 /** Where the text of a document is in the [TextFiles]. */
 @Serializable
 data class Place(val folded: Long, val foldedSize: Int, val original: Long, val originalSize: Int)
 
 /** The text of a document as the files hold it, made where there is time. */
-class PreparedText(name: String, pages: List<String>) {
+class PreparedText(name: String, pages: List<String>, words: List<List<Placed>>? = null) {
     /** The name and each page as the search compares them, each with a 0
      *  behind it: a search reads this straight through. */
     internal val folded: ByteArray
 
-    /** Where each page begins and the last ends, then the pages as they are. */
+    /** Where each page begins and the last ends, then the pages as they are.
+     *  For pages read off their pictures the same again with the words' places. */
     internal val original: ByteArray
     internal val foldedTexts: List<String> = listOf(name.folded()) + pages.map { it.folded() }
 
@@ -43,9 +45,28 @@ class PreparedText(name: String, pages: List<String>) {
         }
         out.putInt(at)
         for (page in plain) out.put(page)
-        original = out.array()
+        original = out.array() + if (words == null) ByteArray(0) else places(words)
+    }
+
+    private fun places(words: List<List<Placed>>): ByteArray {
+        val header = 4 * (words.size + 1)
+        val out = ByteBuffer.allocate(header + words.sumOf { it.size } * PLACED)
+        var at = header
+        for (page in words) {
+            out.putInt(at)
+            at += page.size * PLACED
+        }
+        out.putInt(at)
+        for (page in words) for ((start, end, spot) in page) {
+            out.putInt(start).putInt(end)
+            for (edge in listOf(spot.left, spot.top, spot.right, spot.bottom)) out.putShort((edge * 0xFFFF).roundToInt().toShort())
+        }
+        return out.array()
     }
 }
+
+/** Bytes of one [Placed]. */
+private const val PLACED = 16
 
 /**
  * The text of all documents, in two files and not in memory: a folder of
@@ -119,6 +140,18 @@ open class TextFiles private constructor(private val directory: File, val genera
         val bounds = ByteBuffer.wrap(read(originalFile, place.original + 4L * index, 8))
         val start = bounds.getInt()
         return String(read(originalFile, place.original + start, bounds.getInt() - start))
+    }
+
+    /** Where the words of a page stand that was read off its picture. */
+    fun words(document: Document, index: Int): List<Placed> {
+        if (document.recognized == null || index !in 0 until document.pageCount) return emptyList()
+        val place = document.place
+        val table = place.original + ByteBuffer.wrap(read(originalFile, place.original + 4L * document.pageCount, 4)).getInt()
+        val bounds = ByteBuffer.wrap(read(originalFile, table + 4L * index, 8))
+        val start = bounds.getInt()
+        val bytes = ByteBuffer.wrap(read(originalFile, table + start, bounds.getInt() - start))
+        fun edge() = (bytes.getShort().toInt() and 0xFFFF) / 65535f
+        return List(bytes.limit() / PLACED) { Placed(bytes.getInt(), bytes.getInt(), Spot(edge(), edge(), edge(), edge())) }
     }
 
     /** Puts the words of those [documents] into [vocabulary] whose words are

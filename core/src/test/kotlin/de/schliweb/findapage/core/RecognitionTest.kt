@@ -1,0 +1,168 @@
+// Copyright (C) 2026 Christian Kierdorf
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package de.schliweb.findapage.core
+
+import de.schliweb.findapage.core.ocr.Box
+import de.schliweb.findapage.core.ocr.OcrEngine
+import de.schliweb.findapage.core.ocr.OcrLine
+import de.schliweb.findapage.core.ocr.OcrWord
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RecognitionTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private val folder = Folder("uri:briefe", "briefe", "Briefe")
+    private var files = listOf(ScannedFile("uri:a", "briefe/a.pdf", 10, 1))
+    private var pageCount = 2
+    private val source = object : FileSource {
+        override suspend fun walk(folder: Folder) = Walk(files, emptyList())
+    }
+    private val reader = PdfReader { PdfText(State.NO_TEXT, List(pageCount) { "" }) }
+
+    private suspend fun archive() = Archive(temporary.root, source, reader).apply { load(); add(folder); scan() }
+    private fun page(text: String) = RecognizedPage(text, listOf(Placed(0, text.length, Spot(0f, 0.25f, 0.5f, 1f))))
+    private fun Archive.document() = contents.value.documents.first()
+    private fun Archive.text(index: Int) = contents.value.texts.page(document(), index)
+    private fun attempts() = File(temporary.root, "attempts.json")
+
+    private val twoPages = Recognizer { _, from, page -> for (i in from until 2) page(page("Seite $i")) }
+
+    @Test
+    fun whatWasReadOffPicturesIsFoundAlsoAfterARestart() = runTest {
+        archive().recognize(twoPages)
+        val next = archive()
+        assertEquals(State.SEARCHABLE, next.document().state)
+        assertEquals("Seite 1", next.text(1))
+        val placed = next.contents.value.texts.words(next.document(), 1).single()
+        assertEquals(0 to 7, placed.start to placed.end)
+        assertEquals(0.25f, placed.spot.top, 0.001f)
+        assertEquals(1, SearchIndex(next.contents.value).search(SearchQuery("seite")).size)
+        assertTrue(!attempts().exists())
+        next.recognize { _, _, _ -> error("nothing waits") }
+    }
+
+    @Test
+    fun aDocumentWithoutAnyWritingIsNotReadAgain() = runTest {
+        val archive = archive()
+        archive.recognize { _, _, page -> repeat(2) { page(RecognizedPage("", emptyList())) } }
+        assertEquals(State.NO_TEXT, archive.document().state)
+        assertTrue(!archive.document().waitsForRecognition)
+    }
+
+    @Test
+    fun goesOnWhereItWasStopped() = runTest {
+        val archive = archive()
+        assertFailsWith<CancellationException> {
+            archive.recognize { _, _, page ->
+                page(page("Seite 0"))
+                throw CancellationException()
+            }
+        }
+        val next = archive()
+        assertEquals(1, next.document().recognized)
+        next.recognize { _, from, page ->
+            assertEquals(1, from)
+            page(page("Seite 1"))
+        }
+        assertEquals(listOf("Seite 0", "Seite 1"), listOf(next.text(0), next.text(1)))
+        assertNull(next.recognizing.value)
+    }
+
+    @Test
+    fun aFileThatIsAwayIsTriedAgainAndStopsNoOther() = runTest {
+        files = listOf(ScannedFile("uri:a", "briefe/a.pdf", 10, 2), ScannedFile("uri:b", "briefe/b.pdf", 10, 1))
+        val archive = archive()
+        repeat(5) { archive.recognize { document, from, page -> if (document.uri == "uri:a") throw IOException() else twoPages.read(document, from, page) } }
+        assertEquals(listOf(true, false), archive.contents.value.documents.map { it.waitsForRecognition })
+    }
+
+    @Test
+    fun whatEndsTheAppThreeTimesIsLeftAlone() = runTest {
+        archive()
+        // A crash leaves the note behind.
+        attempts().writeText("""{"briefe/a.pdf":{"from":0,"count":3},"briefe/b.pdf":{"from":0,"count":1}}""")
+        val archive = archive()
+        archive.recognize { _, _, _ -> error("must not be opened") }
+        assertTrue(!archive.document().waitsForRecognition)
+        assertEquals(emptyList(), archive.contents.value.texts.words(archive.document(), 1))
+        assertTrue("b.pdf" in attempts().readText())
+    }
+
+    @Test
+    fun loadingAgainDoesNotWaitForTheRecognition() = runTest {
+        val archive = archive()
+        var loaded = false
+        archive.recognize { _, _, _ ->
+            withTimeout(1_000) { archive.load() }
+            loaded = true
+        }
+        assertTrue(loaded)
+    }
+
+    @Test
+    fun aLongDocumentIsOnTheDiskBeforeItsEnd() = runTest {
+        pageCount = 30
+        var time = 0L
+        val archive = Archive(temporary.root, source, reader, clock = { time }).apply { load(); add(folder); scan() }
+        archive.recognize { _, _, page ->
+            repeat(30) {
+                time += 5_000
+                page(page("Seite $it"))
+                assertEquals(it + 1, archive.recognizing.value!!.read)
+                // What another start of the app would find now.
+                if (it == 24) assertEquals(20, Archive(temporary.root, source, reader).apply { load() }.document().recognized)
+            }
+        }
+    }
+
+    @Test
+    fun aChangedFileIsReadAnew() = runTest {
+        archive().recognize(twoPages)
+        files = listOf(ScannedFile("uri:a", "briefe/a.pdf", 10, 9))
+        assertTrue(archive().document().waitsForRecognition)
+    }
+
+    private fun read(degrees: Int, vararg lines: List<OcrWord>) = OcrEngine.Upright(degrees, 100, 200, lines.map { OcrLine(it) })
+    private fun word(text: String, left: Double = 10.0, top: Double = 20.0) = OcrWord(text, Box(left, top, left + 40, top + 10), 1f)
+
+    @Test
+    fun wordsAreJoinedAcrossLinesAndKeepTheirPlaces() {
+        val page = RecognizedPage.of(read(0, listOf(word("Ihre"), word("Strom-", 50.0)), listOf(word("rechnung", top = 40.0), word("2024", 60.0, 40.0)), listOf(word("Haus-")), listOf(word("und"))))
+        assertEquals("Ihre Stromrechnung 2024 Haus- und", page.text)
+        assertEquals(listOf("Ihre", "Strom", "rechnung", "2024", "Haus-", "und"), page.words.map { page.text.substring(it.start, it.end) })
+        // Both halves are marked, each on its line.
+        val marks = spots(page.text, page.words, SearchQuery("stromrechnung"))
+        assertEquals(listOf(0.1f, 0.2f), marks.map { it.top })
+    }
+
+    @Test
+    fun aPartOfAWordIsMarkedInItsPlace() {
+        val page = RecognizedPage.of(read(0, listOf(word("Grundsteuer"))))
+        val mark = spots(page.text, page.words, SearchQuery("steuer")).single()
+        assertEquals(0.1f + 0.4f * 5 / 11, mark.left, 0.001f)
+        assertEquals(0.5f, mark.right, 0.001f)
+    }
+
+    @Test
+    fun placesAreThoseOfThePageAsItLies() {
+        fun spot(degrees: Int) = RecognizedPage.of(read(degrees, listOf(word("x")))).words.single().spot
+        assertEquals(Spot(0.1f, 0.1f, 0.5f, 0.15f), spot(0))
+        // Turned a quarter clockwise the page's left edge is on top: its foot is on the left.
+        assertEquals(Spot(0.1f, 0.5f, 0.15f, 0.9f), spot(90))
+        assertEquals(0.5f, spot(180).left, 0.001f)
+        assertEquals(Spot(0.85f, 0.1f, 0.9f, 0.5f), spot(270))
+    }
+}

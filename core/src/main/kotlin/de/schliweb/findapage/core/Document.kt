@@ -30,7 +30,12 @@ data class Document(
     val state: State,
     val pageCount: Int,
     val place: Place,
+    /** How many pages were read off their pictures; null when none was tried. */
+    val recognized: Int? = null,
 ) {
+    val waitsForRecognition: Boolean
+        get() = if (recognized == null) state == State.NO_TEXT && pageCount > 0 else recognized < pageCount
+
     val name: String get() = Paths.lastComponent(path)
 }
 
@@ -43,4 +48,11 @@ fun interface PdfReader {
      *  tried again with the next scan. A file that will never open is
      *  reported through [PdfText.state] and left alone until it changes. */
     suspend fun read(file: ScannedFile): PdfText
+}
+
+/** Reads the text off the pictures of the pages of one document. */
+fun interface Recognizer {
+    /** Hands over the pages from number [from] (counted from 0) on, in
+     *  order. Throws an IOException when the file cannot be had now. */
+    suspend fun read(document: Document, from: Int, page: suspend (RecognizedPage) -> Unit)
 }

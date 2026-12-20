@@ -16,11 +16,12 @@ happens on the device.
   searched while it still reads.
 - Has no network permission and no storage permission. It sees only
   the folders you choose, and changes nothing in them.
-- Says which files it cannot search: scans without text, files with a
-  password, damaged ones.
-
-It recognises no text itself. The PDFs need a text layer, as scanning apps
-with OCR write it.
+- Reads scans without text off their pictures, also pages lying on their
+  side or upside down: while the phone is charging, or at once when asked
+  to. Latin script only. The text goes into the app's index, the PDFs stay
+  as they are.
+- Says which files it cannot search: those with a password, damaged ones,
+  scans nothing could be read from.
 
 Needs Android 15 or later, where the system can read the text of a PDF.
 
@@ -31,10 +32,15 @@ left out of backups. Whoever can use the unlocked device can search it.
 
 ## Build
 
+    git submodule update --init
+    scripts/build_ncnn.sh          # needs the NDK and cmake
     ./gradlew :core:test :app:assembleDebug
 
 ## License
 
 GPL-3.0-or-later, see `LICENSE`. `PdfWriter.java` and `GlyphlessFont.java`
 in `samples/` come from MakeACopy and are under the Apache License 2.0;
-they are not part of the app.
+they are not part of the app. The text recognition uses
+[NCNN](https://github.com/Tencent/ncnn) (BSD 3-Clause) and models of
+[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (Apache License
+2.0), see `third_party_licenses/`.

@@ -12,7 +12,9 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import de.schliweb.findapage.core.FoldedText
+import de.schliweb.findapage.core.Placed
 import de.schliweb.findapage.core.SearchQuery
+import de.schliweb.findapage.core.spots
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,14 +34,16 @@ class PdfPages(private val context: Context, private val uri: Uri) {
     private var descriptor: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
 
-    /** [text] is what the search knows of the page. Throws an IOException or
-     *  a RuntimeException when there is nothing to show. */
-    suspend fun page(index: Int, text: () -> String, search: SearchQuery): Page = with(index) { pdf, page ->
+    /** [text] is what the search knows of the page, [words] where its words
+     *  stand if the PDF itself does not know. Throws an IOException or a
+     *  RuntimeException when there is nothing to show. */
+    suspend fun page(index: Int, text: () -> String, words: () -> List<Placed>, search: SearchQuery): Page = with(index) { pdf, page ->
         val scale = WIDTH.toFloat() / page.width
         val height = (page.height * scale).toInt().coerceIn(1, MAX_HEIGHT)
         val bitmap = white(WIDTH, height)
         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        val marks = spellings(text(), search)
+        val known = text()
+        val marks = spots(known, words(), search).map { RectF(it.left, it.top, it.right, it.bottom) } + spellings(known, search)
             .flatMap { word -> page.searchText(word).flatMap { it.bounds }.map { tall(it, word.length) } }
             .map { RectF(it.left / page.width, it.top / page.height, it.right / page.width, it.bottom / page.height) }
         Page(bitmap, pdf.pageCount, marks)
@@ -90,6 +94,11 @@ class PdfPages(private val context: Context, private val uri: Uri) {
  *  no height, a line along its foot. The height follows from the letters'
  *  width then. */
 private fun tall(bounds: RectF, letters: Int): RectF {
+    if (bounds.width() <= FLAT && bounds.height() > FLAT) {
+        // On its side. Which side is up is not said: both get their share.
+        val half = 1.2f * bounds.height() / letters
+        return RectF(bounds.left - half, bounds.top, bounds.right + half, bounds.bottom)
+    }
     if (bounds.height() > FLAT) return bounds
     val letter = bounds.width() / letters
     return RectF(bounds.left, bounds.bottom - 1.9f * letter, bounds.right, bounds.bottom + 0.5f * letter)

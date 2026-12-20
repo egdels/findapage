@@ -53,8 +53,8 @@ fun PageScreen(document: Document, texts: TextFiles, index: Int, search: SearchQ
     val context = LocalContext.current
     val pages = remember(document.uri) { PdfPages(context.applicationContext, Uri.parse(document.uri)) }
     DisposableEffect(pages) { onDispose { pages.close() } }
-    val shown by produceState<Shown?>(null, pages, index, search) {
-        value = orNull { pages.page(index, { texts.page(document, index) }, search) }?.let { Shown.Page(it, index) } ?: Shown.Failed
+    val shown by produceState<Shown?>(null, pages, index, search, document.place) {
+        value = orNull { pages.page(index, { texts.page(document, index) }, { texts.words(document, index) }, search) }?.let { Shown.Page(it, index) } ?: Shown.Failed
     }
     val hits by produceState(emptyList<Int>(), document.place, search) {
         value = withContext(Dispatchers.Default) { orNull { SearchIndex(listOf(document), texts).hitPages(document, search) }.orEmpty() }

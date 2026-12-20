@@ -7,6 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +17,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 
@@ -57,20 +62,35 @@ class Archive(
 
     private val _progress = MutableStateFlow<Progress?>(null)
 
+    private val _recognizing = MutableStateFlow<Progress?>(null)
+
+    /** Pages read off their pictures; null while [recognize] does not run. */
+    val recognizing: StateFlow<Progress?> = _recognizing.asStateFlow()
+
+    /** The documents [recognize] was at when the app came to an end. */
+    private val attempts = File(directory, "attempts.json")
+
     /** Null while no scan runs. */
     val progress: StateFlow<Progress?> = _progress.asStateFlow()
 
     private val scanning = Mutex()
+    @Volatile
     private var loaded = false
 
     /** The file on disk is behind: the last write failed or is yet to come. */
     private var unsaved = false
+    private var savedAt = 0L
 
     /** The stored text was made by an older reader: everything is read again. */
     private var outdated = false
 
-    suspend fun load() = scanning.withLock {
-        if (loaded) return@withLock
+    /** Once loaded it waits for nothing, not for a [recognize] of hours either. */
+    suspend fun load() {
+        if (!loaded) scanning.withLock { loadFirst() }
+    }
+
+    private fun loadFirst() {
+        if (loaded) return
         val stored = Snapshot.read(indexFile)
         try {
             if (stored != null) restore(stored) else startAnew(emptyList())
@@ -184,7 +204,7 @@ class Archive(
 
         val toRead = walk.files.filter { file ->
             val document = known[file.path]
-            outdated || document == null || document.fileSize != file.fileSize || document.modified != file.modified
+            outdated && document?.recognized == null || document == null || document.fileSize != file.fileSize || document.modified != file.modified
         }
         // The newest first: they are what is looked for most.
         val newestFirst = toRead.sortedByDescending { it.modified }
@@ -196,11 +216,13 @@ class Archive(
         _progress.value = Progress(0, toRead.size)
         coroutineScope {
             val permits = Semaphore(maxOf(1, inFlight))
+            // The system's PDF reader takes a multiple of a large file's size.
+            val large = Mutex()
             val results = Mutex()
             var done = 0
             newestFirst.map { file ->
                 async {
-                    val document = permits.withPermit { read(file) }
+                    val document = if (file.fileSize >= LARGE_BYTES) large.withLock { permits.withPermit { read(file) } } else permits.withPermit { read(file) }
                     results.withLock {
                         done++
                         val before = known[file.path]
@@ -250,6 +272,119 @@ class Archive(
         null
     }
 
+    /**
+     * Reads documents without text off their pictures, the newest first,
+     * until none is left or it is cancelled. A long one is kept piece by
+     * piece, so that it goes on where it stopped.
+     */
+    suspend fun recognize(recognizer: Recognizer) = scanning.withLock {
+        val waiting = _contents.value.documents.filter { it.waitsForRecognition }.sortedByDescending { it.modified }
+        if (waiting.isEmpty()) return@withLock
+        val total = waiting.sumOf { it.pageCount - (it.recognized ?: 0) }
+        var before = 0
+        _recognizing.value = Progress(0, total)
+        try {
+            for (document in waiting) {
+                currentCoroutineContext().ensureActive()
+                if (!recognize(document, recognizer) { _recognizing.value = Progress(before + it, total) }) break
+                before += document.pageCount - (document.recognized ?: 0)
+                _recognizing.value = Progress(before, total)
+            }
+        } finally {
+            _recognizing.value = null
+            withContext(NonCancellable) { save() }
+        }
+    }
+
+    /** False when its text cannot be kept: there is no use in going on. */
+    private suspend fun recognize(document: Document, recognizer: Recognizer, progress: (Int) -> Unit): Boolean {
+        val texts = _contents.value.texts
+        val from = document.recognized ?: 0
+        var storing = true
+        var begun = false
+        try {
+            val pages = MutableList(document.pageCount) { texts.page(document, it) }
+            val words = MutableList(document.pageCount) { texts.words(document, it) }
+            var done = from
+            var kept = from
+            fun keep() {
+                storing = true
+                val state = if (pages.all(String::isEmpty)) State.NO_TEXT else State.SEARCHABLE
+                replace(document.copy(state = state, recognized = done, place = texts.add(PreparedText(document.name, pages, words))))
+                kept = done
+                storing = false
+                if (clock() - savedAt >= SAVE_EVERY_MS) save()
+            }
+            if (!attempt(document.path, from)) {
+                // What was read before stays, the rest is left alone.
+                done = document.pageCount
+                keep()
+                return true
+            }
+            begun = true
+            storing = false
+            try {
+                recognizer.read(document, from) { page ->
+                    if (done < pages.size) {
+                        pages[done] = page.text
+                        words[done] = page.words
+                        done++
+                        progress(done - from)
+                        // Each piece is written anew with all before it: growing steps keep that small.
+                        if (done - kept >= maxOf(KEEP_EVERY_PAGES, kept / 2)) keep()
+                    }
+                }
+                // Fewer pages than the first reader counted: there is no more to come.
+                done = document.pageCount
+            } finally {
+                if (done > kept && !storing) keep()
+            }
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not now: the next run tries it again. No file name in the log.
+            log("a document could not be recognized: ${e.javaClass.simpleName}")
+            return !storing
+        } finally {
+            if (begun) runCatching { writeAttempts(readAttempts() - document.path) }
+        }
+    }
+
+    /** Notes the try before it begins. False when the same page was begun
+     *  [ATTEMPTS] times and the app did not live to see the end of it. */
+    private fun attempt(path: String, from: Int): Boolean {
+        val all = readAttempts()
+        val before = all[path]?.takeIf { it.from == from }?.count ?: 0
+        if (before >= ATTEMPTS) {
+            writeAttempts(all - path)
+            return false
+        }
+        writeAttempts(all + (path to Attempt(from, before + 1)))
+        return true
+    }
+
+    private fun readAttempts(): Map<String, Attempt> = try {
+        Json.decodeFromString(attempts.readText())
+    } catch (_: IOException) {
+        emptyMap()
+    } catch (_: SerializationException) {
+        emptyMap()
+    }
+
+    private fun writeAttempts(all: Map<String, Attempt>) {
+        if (all.isEmpty()) attempts.delete() else attempts.writeText(Json.encodeToString(all))
+    }
+
+    @Serializable
+    private data class Attempt(val from: Int, val count: Int)
+
+    private fun replace(document: Document) {
+        val now = _contents.value
+        _contents.value = Contents(now.folders, now.documents.map { if (it.path == document.path) document else it }, now.texts)
+        unsaved = true
+    }
+
     private fun publish(folders: List<Folder>, known: Map<String, Document>) {
         _contents.value = Contents(folders, known.values.sortedBy { it.path }, _contents.value.texts)
         unsaved = true
@@ -259,6 +394,7 @@ class Archive(
      *  next scan writes again. */
     private fun save() {
         if (!unsaved) return
+        savedAt = clock()
         val now = _contents.value
         try {
             now.texts.sync()
@@ -272,6 +408,9 @@ class Archive(
     private companion object {
         const val PUBLISH_EVERY_MS = 1_000L
         const val SAVE_EVERY_MS = 15_000L
+        const val KEEP_EVERY_PAGES = 10
+        const val ATTEMPTS = 3
+        const val LARGE_BYTES = 24L shl 20
         const val WASTE_ALLOWED = 1L shl 20
     }
 }

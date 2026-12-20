@@ -109,6 +109,7 @@ private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen
     val results by model.results.collectAsStateWithLifecycle()
     val contents by model.contents.collectAsStateWithLifecycle()
     val progress by model.progress.collectAsStateWithLifecycle()
+    val recognizing by model.recognizing.collectAsStateWithLifecycle()
     val away by model.away.collectAsStateWithLifecycle()
 
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
@@ -131,11 +132,18 @@ private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen
             )
             if (it.total > 0) LinearProgressIndicator({ it.read.toFloat() / it.total }, Modifier.fillMaxWidth().padding(top = 4.dp))
         }
+        recognizing?.let {
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.recognizing, it.read, it.total), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(model::stopRecognizing) { Text(stringResource(R.string.stop)) }
+            }
+            LinearProgressIndicator({ it.read.toFloat() / it.total }, Modifier.fillMaxWidth())
+        }
         if (away.isNotEmpty()) Text(stringResource(R.string.folder_away, away.joinToString { it.name }), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
     }
     val found = results
     if (found == null) {
-        FoldersView(contents.folders, contents.documents) { onOpen(it, 0) }
+        FoldersView(contents.folders, contents.documents, onRecognize = (model::recognizeNow).takeIf { progress == null && recognizing == null }) { onOpen(it, 0) }
         return
     }
     Text(
@@ -224,18 +232,28 @@ private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.
 
 private const val MAX_CHIPS = 8
 
-/** Why a document cannot be searched, the most frequent first. */
+/** Why a document cannot be searched. */
+private enum class Silence { WAITING, NO_TEXT, LOCKED, UNREADABLE }
+
+private fun silence(document: Document) = when (document.state) {
+    State.SEARCHABLE -> null
+    State.NO_TEXT -> if (document.waitsForRecognition) Silence.WAITING else Silence.NO_TEXT
+    State.LOCKED -> Silence.LOCKED
+    State.UNREADABLE -> Silence.UNREADABLE
+}
+
 private val silences = listOf(
-    Triple(State.NO_TEXT, R.string.no_text, R.string.no_text_why),
-    Triple(State.LOCKED, R.string.locked, R.string.locked_why),
-    Triple(State.UNREADABLE, R.string.unreadable, R.string.unreadable_why),
+    Triple(Silence.WAITING, R.string.waiting, R.string.waiting_why),
+    Triple(Silence.NO_TEXT, R.string.no_text, R.string.no_text_why),
+    Triple(Silence.LOCKED, R.string.locked, R.string.locked_why),
+    Triple(Silence.UNREADABLE, R.string.unreadable, R.string.unreadable_why),
 )
 
 /** Shown while the search field is empty: the folders, and what in them cannot be searched. */
 @Composable
-private fun FoldersView(folders: List<Folder>, documents: List<Document>, onOpen: (Document) -> Unit) {
+private fun FoldersView(folders: List<Folder>, documents: List<Document>, onRecognize: (() -> Unit)?, onOpen: (Document) -> Unit) {
     val silent = remember(documents) {
-        documents.filter { it.state != State.SEARCHABLE }.sortedByDescending { it.modified }.groupBy { it.state }
+        documents.filter { silence(it) != null }.sortedByDescending { it.modified }.groupBy(::silence)
     }
     var unfolded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     LazyColumn(Modifier.fillMaxSize(), rememberLazyListState()) {
@@ -273,6 +291,9 @@ private fun FoldersView(folders: List<Folder>, documents: List<Document>, onOpen
                         Text(stringResource(why), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(painterResource(R.drawable.ic_unfold), null, Modifier.rotate(if (open) 180f else 0f))
+                }
+                if (state == Silence.WAITING && onRecognize != null) {
+                    TextButton(onRecognize, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.recognize_now)) }
                 }
                 HorizontalDivider()
             }

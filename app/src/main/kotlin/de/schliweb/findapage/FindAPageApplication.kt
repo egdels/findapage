@@ -14,6 +14,8 @@ class FindAPageApplication : Application() {
         Archive(File(filesDir, "archive"), SafFileSource(this), reader, log = { Log.w(TAG, it) })
     }
 
+    val recognition by lazy { Recognition(this) }
+
     companion object {
         const val TAG = "FindAPage"
     }

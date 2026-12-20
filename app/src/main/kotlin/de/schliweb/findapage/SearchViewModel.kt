@@ -57,6 +57,8 @@ class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
     private val archive = (app as FindAPageApplication).archive
     val contents = archive.contents
     val progress = archive.progress
+    val recognizing = archive.recognizing
+    private val recognition = (app as FindAPageApplication).recognition
 
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded
@@ -140,15 +142,26 @@ class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun change(what: suspend () -> Unit) {
         val before = work
         work = viewModelScope.launch(Dispatchers.Default) {
+            var interrupted = false
             // A change itself is never broken off, only the scan behind it.
             withContext(NonCancellable) {
                 before.cancelAndJoin()
+                interrupted = recognition.stop()
                 archive.load()
                 what()
                 releaseUnused()
             }
-            scan()
+            scan(interrupted)
         }
+    }
+
+    /** Without waiting for the charger. */
+    fun recognizeNow() {
+        recognition.start()
+    }
+
+    fun stopRecognizing() {
+        viewModelScope.launch { recognition.stop() }
     }
 
     /** Gives back the access to folders that are not searched any more. */
@@ -161,12 +174,15 @@ class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun scan() {
+    private suspend fun scan(before: Boolean = false) {
+        val interrupted = recognition.stop() || before
         val reader = (app as FindAPageApplication).reader
         reader.openNanos.set(0)
         reader.textNanos.set(0)
         val summary = timed("scan with $inFlight in flight") { archive.scan(inFlight) }
         _away.value = summary.away
+        // It goes on where it stopped.
+        if (interrupted) recognition.start() else recognition.schedule()
         trace(
             "added ${summary.added}, updated ${summary.updated}, removed ${summary.removed}, unchanged ${summary.unchanged}, " +
                 "failed ${summary.failed}, away ${summary.away.size}, " +
