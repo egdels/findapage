@@ -79,7 +79,19 @@ class Archive(
     /** Null while no scan runs. */
     val progress: StateFlow<Progress?> = _progress.asStateFlow()
 
+    /** One scan, and one [recognize], at a time. Both may run together;
+     *  what changes the folders or the text files waits for both. */
     private val scanning = Mutex()
+    private val reading = Mutex()
+
+    private suspend fun <T> alone(what: suspend () -> T): T = scanning.withLock { reading.withLock { what() } }
+
+    /** Guards [_contents], [scanned] and what is saved. */
+    private val state = Any()
+
+    /** The documents as the running scan knows them; it publishes them now and then. */
+    private var scanned: HashMap<String, Document>? = null
+
     @Volatile
     private var loaded = false
 
@@ -92,7 +104,7 @@ class Archive(
 
     /** Once loaded it waits for nothing, not for a [recognize] of hours either. */
     suspend fun load() {
-        if (!loaded) scanning.withLock { loadFirst() }
+        if (!loaded) alone { loadFirst() }
     }
 
     private fun loadFirst() {
@@ -189,9 +201,9 @@ class Archive(
 
     /** A folder inside one that is there already changes nothing; one
      *  around others takes their place and their documents. */
-    suspend fun add(folder: Folder) = scanning.withLock {
+    suspend fun add(folder: Folder) = alone {
         val now = _contents.value
-        if (now.folders.any { it.path == folder.path || Paths.isUnder(folder.path, it.path) }) return@withLock
+        if (now.folders.any { it.path == folder.path || Paths.isUnder(folder.path, it.path) }) return@alone
         _contents.value = Contents(now.folders.filterNot { Paths.isUnder(it.path, folder.path) } + folder, now.documents, now.texts)
         unsaved = true
         save()
@@ -199,10 +211,10 @@ class Archive(
 
     /** The text of its documents leaves the device's memory at once, not
      *  only when the files are tidied up. */
-    suspend fun remove(folder: Folder) = scanning.withLock {
+    suspend fun remove(folder: Folder) = alone {
         val now = _contents.value
         val folders = now.folders - folder
-        if (folders.isEmpty()) return@withLock startAnew(folders)
+        if (folders.isEmpty()) return@alone startAnew(folders)
         val documents = now.documents.filterNot { Paths.isUnder(it.path, folder.path) }
         compact(Snapshot(if (outdated) 0 else Snapshot.CURRENT_VERSION, now.texts.generation, folders, documents), now.texts)
         unsaved = true
@@ -217,6 +229,7 @@ class Archive(
         try {
             scan(folders, inFlight)
         } finally {
+            synchronized(state) { scanned = null }
             _progress.value = null
             withContext(NonCancellable) { save() }
         }
@@ -224,12 +237,11 @@ class Archive(
 
     /** Looks through the folders and reads what is new in them at the same time. */
     private suspend fun scan(folders: List<Folder>, inFlight: Int): Summary {
-        val known = HashMap<String, Document>()
-        _contents.value.documents.associateByTo(known) { it.path }
+        // From here on a [recognize] keeps its results there as well.
+        val known = synchronized(state) { _contents.value.documents.associateByTo(HashMap()) { it.path }.also { scanned = it } }
         val seen = HashSet<String>()
         val waiting = ReadingQueue()
-        // Guards all that follows, and [known] and [seen].
-        val results = Mutex()
+        // [state] guards all that follows, and [known] and [seen].
         var moved = false
         var looking = true
         var total = 0
@@ -247,7 +259,7 @@ class Archive(
         }
 
         suspend fun found(files: List<ScannedFile>) {
-            results.withLock {
+            synchronized(state) {
                 for (file in files) {
                     if (!seen.add(file.path)) continue
                     var document = known[file.path]
@@ -267,7 +279,7 @@ class Archive(
             waiting.awaitRoom()
         }
 
-        suspend fun take(file: ScannedFile, document: Document?) = results.withLock {
+        fun take(file: ScannedFile, document: Document?) = synchronized(state) {
             done++
             val before = known[file.path]
             when {
@@ -319,7 +331,7 @@ class Archive(
             }.awaitAll()
             val away = folders.filterIndexed { i, _ -> walks[i] == null }
             val unreadable = walks.flatMap { it?.unreadable.orEmpty() } + away.map { it.path }
-            results.withLock {
+            synchronized(state) {
                 // What was not seen is gone, unless the walk could not look there.
                 val gone = known.keys.filter { path -> path !in seen && unreadable.none { Paths.isUnder(path, it) } }
                 gone.forEach(known::remove)
@@ -331,10 +343,12 @@ class Archive(
             waiting.close()
             away
         }
-        if (total > 0) publish(folders, known)
-        if (outdated && failed == 0 && away.isEmpty()) {
-            outdated = false
-            unsaved = true
+        synchronized(state) {
+            if (total > 0) publish(folders, known)
+            if (outdated && failed == 0 && away.isEmpty()) {
+                outdated = false
+                unsaved = true
+            }
         }
         return Summary(added, updated, removed, seen.size - total + still, failed, away)
     }
@@ -354,25 +368,30 @@ class Archive(
 
     /**
      * Reads pages without text off their pictures until none is left or it
-     * is cancelled: first documents without any text, the newest first. A long one is kept piece by
+     * is cancelled: first documents without any text, the newest first,
+     * also those a scan finds meanwhile. A long one is kept piece by
      * piece, so that it goes on where it stopped.
      */
-    suspend fun recognize(recognizer: Recognizer) = scanning.withLock {
-        val waiting = _contents.value.documents.filter { it.waitsForRecognition }.sortedWith(compareBy<Document> { it.state != State.NO_TEXT }.thenByDescending { it.modified })
-        if (waiting.isEmpty()) return@withLock
-        val total = waiting.sumOf { it.waiting ?: 0 }
+    suspend fun recognize(recognizer: Recognizer) = reading.withLock {
+        val order = compareBy<Document> { it.state != State.NO_TEXT }.thenByDescending { it.modified }
+        val tried = HashSet<String>()
+        fun waiting() = _contents.value.documents.filter { it.waitsForRecognition && it.path !in tried }
         var before = 0
-        _recognizing.value = Progress(0, total)
         try {
-            for (document in waiting) {
+            while (true) {
                 currentCoroutineContext().ensureActive()
+                val waiting = waiting()
+                val document = waiting.minWithOrNull(order) ?: break
+                tried += document.path
+                val total = before + waiting.sumOf { it.waiting ?: 0 }
+                _recognizing.value = Progress(before, total)
                 if (!recognize(document, recognizer) { _recognizing.value = Progress(before + it, total) }) break
                 before += document.waiting ?: 0
                 _recognizing.value = Progress(before, total)
             }
         } finally {
+            if (_recognizing.value != null) withContext(NonCancellable) { save() }
             _recognizing.value = null
-            withContext(NonCancellable) { save() }
         }
     }
 
@@ -459,9 +478,15 @@ class Archive(
     @Serializable
     private data class Attempt(val from: Int, val count: Int)
 
-    private fun replace(document: Document) {
+    /** Keeps what was read off pictures, unless a scan found the file changed or gone. */
+    private fun replace(document: Document) = synchronized(state) {
         val now = _contents.value
-        _contents.value = Contents(now.folders, now.documents.map { if (it.path == document.path) document else it }, now.texts)
+        val scanned = scanned
+        val there = if (scanned != null) scanned[document.path] else now.documents.find { it.path == document.path }
+        if (there == null || there.fileSize != document.fileSize || there.modified != document.modified) return@synchronized
+        val next = document.copy(uri = there.uri)
+        if (scanned != null) scanned[document.path] = next
+        _contents.value = Contents(now.folders, now.documents.map { if (it.path == next.path) next else it }, now.texts)
         unsaved = true
     }
 
@@ -472,7 +497,7 @@ class Archive(
 
     /** A write that fails (no space left) keeps what is in memory; the
      *  next scan writes again. */
-    private fun save() {
+    private fun save(): Unit = synchronized(state) {
         if (!unsaved) return
         savedAt = clock()
         val now = _contents.value

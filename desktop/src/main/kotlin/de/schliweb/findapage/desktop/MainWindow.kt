@@ -271,7 +271,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
         for (silence in Silence.entries) {
             val these = silent[silence] ?: continue
             val first = silence == Silence.WAITING || silence == Silence.PARTLY && Silence.WAITING !in silent
-            rows += Row.Group(silence, these.size, silence in unfolded, first && desk.recognizing.value == null && desk.progress.value == null)
+            rows += Row.Group(silence, these.size, silence in unfolded, first && desk.recognizing.value == null)
             if (silence in unfolded) these.mapTo(rows) { Row.Doc(it, 0, null, true) }
         }
         return rows

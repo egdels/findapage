@@ -8,6 +8,8 @@ import de.schliweb.findapage.core.ocr.OcrEngine
 import de.schliweb.findapage.core.ocr.OcrLine
 import de.schliweb.findapage.core.ocr.OcrWord
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Rule
@@ -130,6 +132,42 @@ class RecognitionTest {
         assertTrue(!archive.document().waitsForRecognition)
         assertEquals(emptyList(), archive.contents.value.texts.words(archive.document(), 1))
         assertTrue("b.pdf" in attempts().readText())
+    }
+
+    @Test
+    fun scanAndRecognitionDoNotUndoEachOther() = runTest {
+        files = listOf(ScannedFile("uri:a", "briefe/a.pdf", 10, 5), ScannedFile("uri:b", "briefe/b.pdf", 10, 4), ScannedFile("uri:c", "briefe/c.pdf", 10, 3))
+        archive()
+        val looking = CompletableDeferred<Unit>()
+        val goOn = CompletableDeferred<Unit>()
+        val slow = object : FileSource {
+            override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit): Walk {
+                found(listOf(files[0]))
+                looking.complete(Unit)
+                goOn.await()
+                // b has changed, c is gone, d is new.
+                return Walk(listOf(files[0], files[1].copy(modified = 9), ScannedFile("uri:d", "briefe/d.pdf", 10, 1)))
+            }
+        }
+        val archive = Archive(temporary.root, slow, reader).apply { load() }
+        val scan = async { archive.scan() }
+        looking.await()
+        archive.recognize { document, pages, page ->
+            if (document.path.endsWith("b.pdf")) {
+                // The scan ends while the old b is being read.
+                goOn.complete(Unit)
+                scan.await()
+            }
+            for (i in pages) page(page("${document.name} $i"))
+        }
+        val there = archive.contents.value
+        assertEquals(listOf("a.pdf", "b.pdf", "d.pdf"), there.documents.map { it.name })
+        // d came during the run; the new b is for the next one.
+        assertEquals(listOf("a.pdf 0", "", "d.pdf 0"), there.documents.map { there.texts.page(it, 0) })
+        assertEquals(listOf(false, true, false), there.documents.map { it.waitsForRecognition })
+        archive.recognize(twoPages)
+        val next = Archive(temporary.root, slow, reader).apply { load() }.contents.value
+        assertEquals(listOf("a.pdf 0", "Seite 0", "d.pdf 0"), next.documents.map { next.texts.page(it, 0) })
     }
 
     @Test

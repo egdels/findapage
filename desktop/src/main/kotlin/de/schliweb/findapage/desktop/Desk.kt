@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,12 +75,25 @@ class Desk(directory: Path) : AutoCloseable {
     val results = searching.results
     fun choose(choice: Searching.Choice) = searching.choose(choice)
 
-    /** What works on the archive now: a scan and after it the reading of
-     *  pictures. A newer wish ends it: it goes on afterwards where it stopped. */
+    /** What works on the archive now: a scan and the reading of pictures. A newer wish ends it: it goes on afterwards where it stopped. */
     private var work: Job = scope.launch {
         archive.load()
         _loaded.value = true
-        scan()
+        scanAndRecognize()
+    }
+
+    /** Pictures are read as soon as the scan has caught up with the new files:
+     *  to look through all folders of a share can take it many minutes more. */
+    private suspend fun scanAndRecognize() = coroutineScope {
+        val scan = launch { scan() }
+        var caughtUp = 0
+        while (scan.isActive && caughtUp < CAUGHT_UP) {
+            delay(LOOK_AT_SCAN_MS)
+            val now = progress.value
+            caughtUp = if (now?.found != null && now.found!! > 0 && now.read == now.total) caughtUp + 1 else 0
+        }
+        if (scan.isActive) recognize()
+        scan.join()
         recognize()
     }
 
@@ -102,7 +116,7 @@ class Desk(directory: Path) : AutoCloseable {
                     recognizeAgain()
                 } else if (recognizing.value != null && !asked && onBattery()) {
                     // The plug was pulled.
-                    work().cancelAndJoin()
+                    running?.cancelAndJoin()
                     waitsForPower = true
                 }
             }
@@ -117,8 +131,15 @@ class Desk(directory: Path) : AutoCloseable {
         val before = work
         waitsForPower = false
         work = scope.launch {
-            before.join()
-            recognize()
+            try {
+                // Beside a scan, if there is one, and what that still finds after it.
+                recognize()
+                before.join()
+                recognize()
+            } finally {
+                // Whoever ends this means the scan, too.
+                withContext(NonCancellable) { before.cancelAndJoin() }
+            }
         }
     }
 
@@ -131,10 +152,16 @@ class Desk(directory: Path) : AutoCloseable {
     fun stopRecognizing() {
         stopped = true
         asked = false
-        if (recognizing.value != null) work().cancel()
+        running?.cancel()
     }
 
-    private suspend fun recognize() {
+    /** Reads pictures now; can be ended without the scan beside it. */
+    @Volatile
+    private var running: Job? = null
+
+    private suspend fun recognize() = coroutineScope { launch { readPictures() }.also { running = it }.join() }
+
+    private suspend fun readPictures() {
         if (stopped || contents.value.documents.none { it.waitsForRecognition }) return
         if (!asked && onBattery()) {
             waitsForPower = true
@@ -147,10 +174,10 @@ class Desk(directory: Path) : AutoCloseable {
             DiskPictureReader().use { archive.recognize(it) }
         } catch (e: LinkageError) {
             trace("the text recognition does not start: ${e.javaClass.simpleName}")
+            if (progress.value == null) asked = false
         } finally {
             trace("recognition: ${before - waiting()} pages in ${(System.nanoTime() - started) / 1_000_000} ms, ${waiting()} wait")
         }
-        asked = false
     }
 
     private fun waiting() = contents.value.documents.sumOf { it.waiting ?: 0 }
@@ -185,8 +212,7 @@ class Desk(directory: Path) : AutoCloseable {
                 archive.load()
                 what()
             }
-            scan()
-            recognize()
+            scanAndRecognize()
         }
     }
 
@@ -219,6 +245,8 @@ class Desk(directory: Path) : AutoCloseable {
     }
 
     companion object {
+        private const val LOOK_AT_SCAN_MS = 1_000L
+        private const val CAUGHT_UP = 3
         private const val LOOK_AT_POWER_MS = 30_000L
         private const val AGAIN_AFTER_NS = 5L * 60 * 1_000_000_000
 
