@@ -36,6 +36,14 @@
     <string name="no_text">No text in it</string>
     <string name="locked">Needs a password</string>
     <string name="unreadable">Cannot be read</string>
+    <string name="no_text_why">Pictures of pages only, such as scans without text recognition</string>
+    <string name="locked_why">FindAPage does not ask for passwords</string>
+    <string name="unreadable_why">Damaged, too large or not a PDF. Tried again when the file changes</string>
+    <string name="found_by_name">They are found by their file names only.</string>
+    <string name="unfold">Show the documents</string>
+    <string name="fold">Hide the documents</string>
+    <string name="locked_page">This document needs a password.</string>
+    <string name="open_elsewhere">Open in another app</string>
     <plurals name="documents">
         <item quantity="one">%1$d document</item>
         <item quantity="other">%1$d documents</item>

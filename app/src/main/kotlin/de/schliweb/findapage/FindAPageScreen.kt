@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -38,9 +39,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -67,6 +70,9 @@ fun FindAPageScreen(model: SearchViewModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(model::add) }
     val open = contents.documents.firstOrNull { it.path == openPath }
 
+    // Back from a document, the list is where it was left.
+    val places = rememberSaveableStateHolder()
+
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             when {
@@ -77,9 +83,11 @@ fun FindAPageScreen(model: SearchViewModel) {
                     val results by model.results.collectAsStateWithLifecycle()
                     PageScreen(open, contents.texts, openPage, results?.query ?: SearchQuery(""), onPage = { openPage = it }, onBack = { openPath = null })
                 }
-                else -> SearchScreen(model, onAddFolder = { pick.launch(null) }) { document, page ->
-                    openPath = document.path
-                    openPage = page
+                else -> places.SaveableStateProvider("search") {
+                    SearchScreen(model, onAddFolder = { pick.launch(null) }) { document, page ->
+                        openPath = document.path
+                        openPage = page
+                    }
                 }
             }
         }
@@ -103,7 +111,7 @@ private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen
     val progress by model.progress.collectAsStateWithLifecycle()
     val away by model.away.collectAsStateWithLifecycle()
 
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,
@@ -127,7 +135,7 @@ private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen
     }
     val found = results
     if (found == null) {
-        FoldersView(contents.folders, contents.documents)
+        FoldersView(contents.folders, contents.documents) { onOpen(it, 0) }
         return
     }
     Text(
@@ -216,32 +224,67 @@ private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.
 
 private const val MAX_CHIPS = 8
 
+/** Why a document cannot be searched, the most frequent first. */
+private val silences = listOf(
+    Triple(State.NO_TEXT, R.string.no_text, R.string.no_text_why),
+    Triple(State.LOCKED, R.string.locked, R.string.locked_why),
+    Triple(State.UNREADABLE, R.string.unreadable, R.string.unreadable_why),
+)
+
 /** Shown while the search field is empty: the folders, and what in them cannot be searched. */
 @Composable
-private fun FoldersView(folders: List<Folder>, documents: List<Document>) {
-    val silent = documents.filter { it.state != State.SEARCHABLE }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+private fun FoldersView(folders: List<Folder>, documents: List<Document>, onOpen: (Document) -> Unit) {
+    val silent = remember(documents) {
+        documents.filter { it.state != State.SEARCHABLE }.sortedByDescending { it.modified }.groupBy { it.state }
+    }
+    var unfolded by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LazyColumn(Modifier.fillMaxSize(), rememberLazyListState()) {
         item {
-            for (folder in folders) {
-                val count = documents.count { Paths.isUnder(it.path, folder.path) }
-                Text(folder.name, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
-                Text(pluralStringResource(R.plurals.documents, count, count))
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                for (folder in folders) {
+                    val count = documents.count { Paths.isUnder(it.path, folder.path) }
+                    Text(folder.name, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
+                    Text(pluralStringResource(R.plurals.documents, count, count))
+                }
+                val count = silent.values.sumOf { it.size }
+                if (count > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.not_searchable, count, count),
+                        Modifier.padding(top = 24.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(stringResource(R.string.found_by_name), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+                }
             }
-            if (silent.isNotEmpty()) Text(
-                pluralStringResource(R.plurals.not_searchable, silent.size, silent.size),
-                Modifier.padding(top = 24.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
         }
-        items(silent, key = { it.path }) { document ->
-            val why = when (document.state) {
-                State.NO_TEXT -> R.string.no_text
-                State.LOCKED -> R.string.locked
-                else -> R.string.unreadable
+        for ((state, title, why) in silences) {
+            val these = silent[state] ?: continue
+            val open = state.name in unfolded
+            item(key = state.name) {
+                val says = stringResource(if (open) R.string.fold else R.string.unfold)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable(onClickLabel = says) { unfolded = if (open) unfolded - state.name else unfolded + state.name }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${stringResource(title)} · ${these.size}", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(why), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(painterResource(R.drawable.ic_unfold), null, Modifier.rotate(if (open) 180f else 0f))
+                }
+                HorizontalDivider()
             }
-            Column(Modifier.padding(vertical = 6.dp)) {
-                Text(document.name)
-                Text(stringResource(why), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (open) items(these, key = { it.path }) { document ->
+                Column(Modifier.fillMaxWidth().clickable { onOpen(document) }.padding(start = 32.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                    Text(document.name)
+                    Text(
+                        DateFormat.getMediumDateFormat(LocalContext.current).format(Date(document.modified)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

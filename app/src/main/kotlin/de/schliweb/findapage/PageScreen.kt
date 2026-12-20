@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import de.schliweb.findapage.core.Document
 import de.schliweb.findapage.core.SearchIndex
 import de.schliweb.findapage.core.SearchQuery
+import de.schliweb.findapage.core.State
 import de.schliweb.findapage.core.TextFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +68,11 @@ fun PageScreen(document: Document, texts: TextFiles, index: Int, search: SearchQ
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when (val now = shown) {
                 null -> {}
-                Shown.Failed -> Text(stringResource(R.string.cannot_open))
+                // Another app may ask for the password or be less strict.
+                Shown.Failed -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(if (document.state == State.LOCKED) R.string.locked_page else R.string.cannot_open))
+                    TextButton({ openElsewhere(context, document) }) { Text(stringResource(R.string.open_elsewhere)) }
+                }
                 is Shown.Page -> ZoomablePage(
                     now.page,
                     stringResource(R.string.page, now.index + 1),
@@ -106,20 +111,22 @@ private fun Turn(text: String, back: Pair<Int, Int?>, ahead: Pair<Int, Int?>, on
     }
 }
 
-/** The other app may read this one file, and only that. */
 private fun share(context: Context, document: Document) {
     val uri = Uri.parse(document.uri)
-    val send = Intent(Intent.ACTION_SEND)
-        .setType("application/pdf")
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val send = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
     send.clipData = ClipData.newRawUri(null, uri)
-    try {
-        context.startActivity(Intent.createChooser(send, null))
-    } catch (_: RuntimeException) {
-        // The access to the folder was taken back.
-        Toast.makeText(context, R.string.cannot_open, Toast.LENGTH_LONG).show()
-    }
+    hand(context, send)
+}
+
+private fun openElsewhere(context: Context, document: Document) =
+    hand(context, Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(document.uri), "application/pdf"))
+
+/** The other app may read this one file, and only that. */
+private fun hand(context: Context, intent: Intent) = try {
+    context.startActivity(Intent.createChooser(intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+} catch (_: RuntimeException) {
+    // The access to the folder was taken back.
+    Toast.makeText(context, R.string.cannot_open, Toast.LENGTH_LONG).show()
 }
 
 private suspend fun <T> orNull(get: suspend () -> T): T? = try {
