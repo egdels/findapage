@@ -11,7 +11,10 @@ setvbuf(stdout, nil, _IOFBF, 1 << 20)
 let root = URL(fileURLWithPath: CommandLine.arguments[1])
 let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
 var files: [(URL, Int)] = []
-let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants])!
+var options: FileManager.DirectoryEnumerationOptions = [.skipsHiddenFiles, .skipsPackageDescendants]
+// A second argument "flat": without the subfolders.
+if CommandLine.arguments.dropFirst(2).first == "flat" { options.insert(.skipsSubdirectoryDescendants) }
+let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: options)!
 for case let url as URL in walk {
     if ["#recycle", "@eaDir"].contains(url.lastPathComponent) { walk.skipDescendants(); continue }
     guard url.pathExtension.lowercased() == "pdf", let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }

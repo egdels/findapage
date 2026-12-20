@@ -10,11 +10,16 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.schliweb.findapage.core.Excerpt
+import de.schliweb.findapage.core.Folder
 import de.schliweb.findapage.core.Hit
 import de.schliweb.findapage.core.Offer
 import de.schliweb.findapage.core.SearchIndex
 import de.schliweb.findapage.core.SearchQuery
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,7 +33,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.IOException
 import kotlin.time.measureTimedValue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -56,18 +60,17 @@ class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded
-    private val _folderAway = MutableStateFlow(false)
-    val folderAway: StateFlow<Boolean> = _folderAway
+    private val _away = MutableStateFlow(emptyList<Folder>())
+
+    /** Folders the last scan could not look into. */
+    val away: StateFlow<List<Folder>> = _away
     val text = MutableStateFlow("")
     private val taps = MutableStateFlow(Taps())
 
     /** For measuring; 4 unless the trial build is told otherwise. */
     var inFlight = 4
 
-    private var last: SearchIndex? = null
-    private val index = contents.map { now ->
-        timed("folding") { SearchIndex(now.documents, last) }.also { last = it }
-    }.flowOn(Dispatchers.Default)
+    private val index = contents.map(::SearchIndex)
 
     private class Found(val index: SearchIndex, val query: SearchQuery, val text: String, val offers: List<Offer>)
 
@@ -102,7 +105,7 @@ class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
                 query = query.with(term, chosen.mapTo(HashSet()) { it.offer.word })
             }
             if (query != found.query) hits = index.search(query)
-            val rows = timed("excerpts") { hits.take(MAX_ROWS).map { Row(it, SearchIndex.excerpt(it, query)) } }
+            val rows = timed("excerpts") { hits.take(MAX_ROWS).map { Row(it, index.excerpt(it, query)) } }
             trace("$exactCount hits, ${hits.size} with similar words")
             Results(query, exactCount, hits.size, rows, choices)
         }
@@ -115,42 +118,60 @@ class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
         taps.update { Taps(now, (if (it.text == now) it.words else emptyMap()) + (key to !choice.chosen)) }
     }
 
-    init {
-        viewModelScope.launch(Dispatchers.Default) {
-            timed("loading the index") { archive.load() }
-            _loaded.value = true
-            scan()
-        }
+    /** What works on the archive now. A newer wish ends a scan: it goes on
+     *  afterwards where it stopped. */
+    private var work: Job = viewModelScope.launch(Dispatchers.Default) {
+        timed("loading the index") { archive.load() }
+        _loaded.value = true
+        scan()
     }
 
-    fun choose(tree: Uri) {
-        val before = contents.value.folder?.uri
+    fun add(tree: Uri) {
         app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        viewModelScope.launch(Dispatchers.Default) {
-            archive.choose(SafFileSource.folder(tree))
-            if (before != null && before != tree.toString()) runCatching {
-                app.contentResolver.releasePersistableUriPermission(Uri.parse(before), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        change { archive.add(SafFileSource.folder(tree)) }
+    }
+
+    fun remove(folder: Folder) = change { archive.remove(folder) }
+
+    fun rescan() {
+        if (progress.value == null) change {}
+    }
+
+    private fun change(what: suspend () -> Unit) {
+        val before = work
+        work = viewModelScope.launch(Dispatchers.Default) {
+            // A change itself is never broken off, only the scan behind it.
+            withContext(NonCancellable) {
+                before.cancelAndJoin()
+                archive.load()
+                what()
+                releaseUnused()
             }
             scan()
         }
     }
 
-    fun rescan() {
-        if (progress.value == null) viewModelScope.launch(Dispatchers.Default) { scan() }
+    /** Gives back the access to folders that are not searched any more. */
+    private fun releaseUnused() {
+        val used = contents.value.folders.mapTo(HashSet()) { it.uri }
+        for (permission in app.contentResolver.persistedUriPermissions) if (permission.uri.toString() !in used) try {
+            app.contentResolver.releasePersistableUriPermission(permission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            // Was taken back already.
+        }
     }
 
     private suspend fun scan() {
-        if (contents.value.folder == null) return
         val reader = (app as FindAPageApplication).reader
         reader.openNanos.set(0)
         reader.textNanos.set(0)
-        _folderAway.value = try {
-            val summary = timed("scan with $inFlight in flight") { archive.scan(inFlight) }
-            trace("$summary, opening ${reader.openNanos.get() / 1_000_000} ms, text ${reader.textNanos.get() / 1_000_000} ms")
-            false
-        } catch (_: IOException) {
-            true
-        }
+        val summary = timed("scan with $inFlight in flight") { archive.scan(inFlight) }
+        _away.value = summary.away
+        trace(
+            "added ${summary.added}, updated ${summary.updated}, removed ${summary.removed}, unchanged ${summary.unchanged}, " +
+                "failed ${summary.failed}, away ${summary.away.size}, " +
+                "opening ${reader.openNanos.get() / 1_000_000} ms, text ${reader.textNanos.get() / 1_000_000} ms",
+        )
     }
 
     private inline fun <T> timed(what: String, block: () -> T): T {

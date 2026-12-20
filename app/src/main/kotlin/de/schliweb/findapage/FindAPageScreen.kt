@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -18,9 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,10 +36,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -43,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.schliweb.findapage.core.Document
 import de.schliweb.findapage.core.Excerpt
+import de.schliweb.findapage.core.Folder
+import de.schliweb.findapage.core.Paths
 import de.schliweb.findapage.core.SearchQuery
 import de.schliweb.findapage.core.State
 import java.util.Date
@@ -53,20 +64,20 @@ fun FindAPageScreen(model: SearchViewModel) {
     val contents by model.contents.collectAsStateWithLifecycle()
     var openPath by rememberSaveable { mutableStateOf<String?>(null) }
     var openPage by rememberSaveable { mutableStateOf(0) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(model::choose) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(model::add) }
     val open = contents.documents.firstOrNull { it.path == openPath }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             when {
                 !loaded -> {}
-                contents.folder == null -> Welcome { pick.launch(null) }
+                contents.folders.isEmpty() -> Welcome { pick.launch(null) }
                 open != null -> {
                     BackHandler { openPath = null }
                     val results by model.results.collectAsStateWithLifecycle()
-                    PageScreen(open, openPage, results?.query ?: SearchQuery(""), onPage = { openPage = it }, onBack = { openPath = null })
+                    PageScreen(open, contents.texts, openPage, results?.query ?: SearchQuery(""), onPage = { openPage = it }, onBack = { openPath = null })
                 }
-                else -> SearchScreen(model, onChangeFolder = { pick.launch(null) }) { document, page ->
+                else -> SearchScreen(model, onAddFolder = { pick.launch(null) }) { document, page ->
                     openPath = document.path
                     openPage = page
                 }
@@ -77,7 +88,7 @@ fun FindAPageScreen(model: SearchViewModel) {
 
 @Composable
 private fun Welcome(onChoose: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, alignment = androidx.compose.ui.Alignment.CenterVertically)) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, alignment = Alignment.CenterVertically)) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
         Text(stringResource(R.string.welcome))
         Button(onChoose) { Text(stringResource(R.string.choose_folder)) }
@@ -85,22 +96,25 @@ private fun Welcome(onChoose: () -> Unit) {
 }
 
 @Composable
-private fun SearchScreen(model: SearchViewModel, onChangeFolder: () -> Unit, onOpen: (Document, Int) -> Unit) {
+private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen: (Document, Int) -> Unit) {
     val text by model.text.collectAsStateWithLifecycle()
     val results by model.results.collectAsStateWithLifecycle()
     val contents by model.contents.collectAsStateWithLifecycle()
     val progress by model.progress.collectAsStateWithLifecycle()
-    val away by model.folderAway.collectAsStateWithLifecycle()
+    val away by model.away.collectAsStateWithLifecycle()
 
     Column(Modifier.padding(horizontal = 16.dp)) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { model.text.value = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.search)) },
-            singleLine = true,
-            trailingIcon = { if (text.isNotEmpty()) TextButton({ model.text.value = "" }) { Text(stringResource(R.string.clear)) } },
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { model.text.value = it },
+                modifier = Modifier.weight(1f),
+                label = { Text(stringResource(R.string.search)) },
+                singleLine = true,
+                trailingIcon = { if (text.isNotEmpty()) TextButton({ model.text.value = "" }) { Text(stringResource(R.string.clear)) } },
+            )
+            FoldersMenu(contents.folders, scanning = progress != null, onAddFolder, model::rescan, model::remove)
+        }
         progress?.let {
             Text(
                 if (it.total == 0) stringResource(R.string.looking) else stringResource(R.string.reading, it.read, it.total),
@@ -109,11 +123,11 @@ private fun SearchScreen(model: SearchViewModel, onChangeFolder: () -> Unit, onO
             )
             if (it.total > 0) LinearProgressIndicator({ it.read.toFloat() / it.total }, Modifier.fillMaxWidth().padding(top = 4.dp))
         }
-        if (away) Text(stringResource(R.string.folder_away), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+        if (away.isNotEmpty()) Text(stringResource(R.string.folder_away, away.joinToString { it.name }), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
     }
     val found = results
     if (found == null) {
-        FolderView(contents.folder?.name.orEmpty(), contents.documents, scanning = progress != null, model::rescan, onChangeFolder)
+        FoldersView(contents.folders, contents.documents)
         return
     }
     Text(
@@ -135,13 +149,51 @@ private fun SearchScreen(model: SearchViewModel, onChangeFolder: () -> Unit, onO
                 row.excerpt?.let { Text(marked(it), style = MaterialTheme.typography.bodyMedium) }
                 val date = DateFormat.getMediumDateFormat(LocalContext.current).format(Date(document.modified))
                 Text(
-                    if (document.pages.isEmpty()) date else date + " · " + stringResource(R.string.page_of, row.hit.page + 1, document.pages.size),
+                    if (document.pageCount == 0) date else date + " · " + stringResource(R.string.page_of, row.hit.page + 1, document.pageCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             HorizontalDivider()
         }
+    }
+}
+
+@Composable
+private fun FoldersMenu(folders: List<Folder>, scanning: Boolean, onAdd: () -> Unit, onRescan: () -> Unit, onRemove: (Folder) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf<Folder?>(null) }
+    Box {
+        IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(
+                { Text(stringResource(R.string.add_folder)) },
+                { open = false; onAdd() },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_add), null) },
+            )
+            DropdownMenuItem(
+                { Text(stringResource(R.string.rescan)) },
+                { open = false; onRescan() },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_refresh), null) },
+                enabled = !scanning,
+            )
+            HorizontalDivider()
+            for (folder in folders) DropdownMenuItem(
+                { Text(stringResource(R.string.remove_folder, folder.name)) },
+                { open = false; leaving = folder },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_close), null) },
+            )
+        }
+    }
+    // Asked because "remove" may sound like deleting the files.
+    leaving?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { leaving = null },
+            title = { Text(stringResource(R.string.remove_folder, folder.name)) },
+            text = { Text(stringResource(R.string.remove_folder_text)) },
+            confirmButton = { TextButton({ leaving = null; onRemove(folder) }) { Text(stringResource(R.string.remove)) } },
+            dismissButton = { TextButton({ leaving = null }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }
 
@@ -153,7 +205,7 @@ private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
         Text(
             stringResource(R.string.similar),
-            Modifier.align(androidx.compose.ui.Alignment.CenterVertically),
+            Modifier.align(Alignment.CenterVertically),
             style = MaterialTheme.typography.labelLarge,
         )
         for (choice in results.choices.take(MAX_CHIPS)) {
@@ -164,21 +216,20 @@ private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.
 
 private const val MAX_CHIPS = 8
 
-/** Shown while the search field is empty: the folder, and what in it cannot be searched. */
+/** Shown while the search field is empty: the folders, and what in them cannot be searched. */
 @Composable
-private fun FolderView(name: String, documents: List<Document>, scanning: Boolean, onRescan: () -> Unit, onChangeFolder: () -> Unit) {
+private fun FoldersView(folders: List<Folder>, documents: List<Document>) {
     val silent = documents.filter { it.state != State.SEARCHABLE }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
-            Text(name, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
-            Text(pluralStringResource(R.plurals.documents, documents.size, documents.size))
-            Row {
-                TextButton(onRescan, enabled = !scanning) { Text(stringResource(R.string.rescan)) }
-                TextButton(onChangeFolder, enabled = !scanning) { Text(stringResource(R.string.change_folder)) }
+            for (folder in folders) {
+                val count = documents.count { Paths.isUnder(it.path, folder.path) }
+                Text(folder.name, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
+                Text(pluralStringResource(R.plurals.documents, count, count))
             }
             if (silent.isNotEmpty()) Text(
                 pluralStringResource(R.plurals.not_searchable, silent.size, silent.size),
-                Modifier.padding(top = 8.dp),
+                Modifier.padding(top = 24.dp),
                 style = MaterialTheme.typography.titleMedium,
             )
         }

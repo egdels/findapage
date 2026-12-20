@@ -3,17 +3,25 @@
 
 package de.schliweb.findapage.core
 
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SearchTest {
-    private fun document(name: String, vararg pages: String, modified: Long = 0) =
-        Document("uri:$name", "Briefe/$name", 1, modified, State.SEARCHABLE, pages.toList())
+    @get:Rule
+    val temporary = TemporaryFolder()
+    private val texts by lazy { TextFiles(temporary.root, 1) }
 
-    private fun find(text: String, vararg documents: Document) = SearchIndex(documents.toList()).search(SearchQuery(text))
+    private fun document(name: String, vararg pages: String, modified: Long = 0) = texts.document(name, *pages, modified = modified)
+
+    private fun find(text: String, vararg documents: Document) = runBlocking { SearchIndex(documents.toList(), texts).search(SearchQuery(text)) }
+    private fun excerpt(hit: Hit, text: String) = SearchIndex(emptyList(), texts).excerpt(hit, SearchQuery(text))
 
     @Test
     fun findsPartsOfWordsWithoutCaseAndAccents() {
@@ -51,8 +59,7 @@ class SearchTest {
     @Test
     fun theExcerptShowsAndMarksTheWords() {
         val letter = document("a.pdf", "x ".repeat(300) + "Große Stromrechnung für die Straße " + "y ".repeat(300))
-        val query = SearchQuery("strasse rechnung")
-        val excerpt = assertNotNull(SearchIndex.excerpt(find("strasse rechnung", letter).single(), query))
+        val excerpt = assertNotNull(excerpt(find("strasse rechnung", letter).single(), "strasse rechnung"))
         assertEquals(listOf("rechnung", "Straße"), excerpt.marks.map { excerpt.text.substring(it) })
         assertTrue(excerpt.text.startsWith("… ") && excerpt.text.endsWith(" …"))
     }
@@ -60,6 +67,44 @@ class SearchTest {
     @Test
     fun aHitInTheNameAloneHasNoExcerpt() {
         val letter = document("Mietvertrag.pdf", "Text")
-        assertNull(SearchIndex.excerpt(find("miet", letter).single(), SearchQuery("miet")))
+        assertNull(excerpt(find("miet", letter).single(), "miet"))
+    }
+
+    @Test
+    fun wordsDoNotReachOverPagesAndDocuments() {
+        val first = document("a.pdf", "Strom", "rechnung")
+        val second = document("b.pdf", "", "Gas")
+        assertTrue(find("stromrechnung", first, second).isEmpty())
+        assertTrue(find("rechnungb", first, second).isEmpty())
+        assertEquals(1, find("gas", first, second).single().page)
+        assertEquals(listOf(second), find("b.pdf", first, second).map { it.document })
+    }
+
+    @Test
+    fun singleLettersAndOtherAlphabets() {
+        val letter = document("1.pdf", "Счет № 7", "x")
+        assertEquals(0, find("7", letter).single().page)
+        assertEquals(1, find("x", letter).single().page)
+        assertEquals(1, find("счет", letter).size)
+        assertTrue(find("q", letter).isEmpty())
+    }
+
+    /** More text than is read in one piece, compared with the plain way. */
+    @Test
+    fun theSameHitsAsTheSlowWay() {
+        val random = Random(1)
+        val syllables = listOf("ver", "si", "che", "rung", "ab", "a", "aa", "rech", "nung", "ß", "ü", " ", " ", " ")
+        fun text(length: Int) = buildString { repeat(length) { append(syllables.random(random)) } }
+        val pages = List(60) { i -> List(1 + i % 4) { text(if (i == 30) 600_000 else 12_000) } + "a$i" }
+        val documents = pages.mapIndexed { i, of -> document("$i", *of.toTypedArray()) }
+        for (query in listOf("versicherung", "aaaa", "rechnungab ver", "a7", "a30", "ssssss u", "ungrech")) {
+            val words = SearchQuery(query).words
+            val expected = documents.indices.filter { i ->
+                val all = (pages[i] + "$i").map { it.folded() }
+                words.all { word -> all.any { word in it } }
+            }
+            assertEquals(expected.map { "$it" }.toSet(), find(query, *documents.toTypedArray()).map { it.document.name }.toSet(), query)
+        }
+        assertEquals(pages[30][1], texts.page(documents[30], 1))
     }
 }

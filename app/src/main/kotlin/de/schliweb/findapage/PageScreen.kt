@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import de.schliweb.findapage.core.Document
 import de.schliweb.findapage.core.FoldedText
 import de.schliweb.findapage.core.SearchQuery
+import de.schliweb.findapage.core.TextFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -49,10 +50,10 @@ private sealed interface Shown {
 
 /** One page of a document with the words of the search marked. */
 @Composable
-fun PageScreen(document: Document, index: Int, search: SearchQuery, onPage: (Int) -> Unit, onBack: () -> Unit) {
+fun PageScreen(document: Document, texts: TextFiles, index: Int, search: SearchQuery, onPage: (Int) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val shown by produceState<Shown?>(null, document.uri, index, search) {
-        value = withContext(Dispatchers.IO) { render(context, document, index, search) }
+        value = withContext(Dispatchers.IO) { render(context, document, texts, index, search) }
     }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -88,7 +89,7 @@ fun PageScreen(document: Document, index: Int, search: SearchQuery, onPage: (Int
     }
 }
 
-private fun render(context: Context, document: Document, index: Int, search: SearchQuery): Shown = try {
+private fun render(context: Context, document: Document, texts: TextFiles, index: Int, search: SearchQuery): Shown = try {
     context.contentResolver.openFileDescriptor(Uri.parse(document.uri), "r")!!.use { descriptor ->
         PdfRenderer(descriptor).use { pdf ->
             pdf.openPage(index).use { page ->
@@ -97,7 +98,7 @@ private fun render(context: Context, document: Document, index: Int, search: Sea
                 val bitmap = Bitmap.createBitmap(WIDTH, height, Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                val marks = spellings(document.pages.getOrNull(index).orEmpty(), search)
+                val marks = spellings(texts.page(document, index), search)
                     .flatMap { word -> page.searchText(word).flatMap { it.bounds }.map { tall(it, word.length) } }
                     .map { RectF(it.left / page.width, it.top / page.height, it.right / page.width, it.bottom / page.height) }
                 Shown.Page(bitmap, pdf.pageCount, marks)

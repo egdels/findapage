@@ -20,7 +20,10 @@ kotlin {
 
 application { mainClass = "de.schliweb.findapage.samples.MainKt" }
 
-dependencies { implementation(project(":core")) }
+dependencies {
+    implementation(project(":core"))
+    implementation(libs.kotlinx.coroutines.core)
+}
 
 // swift samples/pdftext.swift FOLDER | samples/build/install/samples/bin/measure
 tasks.register<CreateStartScripts>("measureScripts") {

@@ -20,7 +20,7 @@ enum class State {
     UNREADABLE,
 }
 
-/** One PDF and the text of its pages. */
+/** One PDF. Its text is in the [TextFiles], at [place]. */
 @Serializable
 data class Document(
     val uri: String,
@@ -28,7 +28,8 @@ data class Document(
     val fileSize: Long,
     val modified: Long,
     val state: State,
-    val pages: List<String> = emptyList(),
+    val pageCount: Int,
+    val place: Place,
 ) {
     val name: String get() = Paths.lastComponent(path)
 }

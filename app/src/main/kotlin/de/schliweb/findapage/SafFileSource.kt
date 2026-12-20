@@ -97,7 +97,10 @@ class SafFileSource(private val context: Context) : FileSource {
         /** Describes the tree the picker returned. */
         fun folder(tree: Uri): Folder {
             val id = DocumentsContract.getTreeDocumentId(tree)
-            return Folder(tree.toString(), id, id.substringAfterLast('/').substringAfterLast(':').ifBlank { id })
+            // Two apps that provide files may use the same ids. With the "/"
+            // a whole volume ("primary:") holds its folders by path too.
+            val path = tree.authority + "/" + id.replaceFirst(":", ":/")
+            return Folder(tree.toString(), path, id.substringAfterLast('/').substringAfterLast(':').ifBlank { id })
         }
     }
 }

@@ -6,14 +6,19 @@
 <resources>
     <string name="app_name">FindAPage</string>
     <string name="choose_folder">Choose folder</string>
-    <string name="change_folder">Change folder</string>
+    <string name="menu">Menu</string>
+    <string name="add_folder">Add folder…</string>
+    <string name="remove_folder">Remove “%1$s”</string>
+    <string name="remove_folder_text">FindAPage forgets the text of these documents. The PDFs themselves stay where they are.</string>
+    <string name="remove">Remove</string>
+    <string name="cancel">Cancel</string>
     <string name="rescan">Look for new files</string>
     <string name="welcome">Choose the folder with your scanned PDFs. FindAPage reads their text and keeps it on this device.</string>
     <string name="search">Search</string>
     <string name="clear">Clear</string>
     <string name="reading">Reading %1$d of %2$d</string>
     <string name="looking">Looking for changes…</string>
-    <string name="folder_away">The folder cannot be reached. What was read before can still be searched.</string>
+    <string name="folder_away">“%1$s” cannot be reached. What was read before can still be searched.</string>
     <string name="no_hits">Nothing found</string>
     <string name="only_similar">Nothing exactly like that, but similar:</string>
     <string name="and_similar">" and %1$d similar"</string>

@@ -1,8 +1,8 @@
 # FindAPage
 
 Finds your scanned letters again: an Android app that searches the text
-of the PDFs in one folder and opens the right page. Everything happens on
-the device.
+of the PDFs in the folders you choose and opens the right page. Everything
+happens on the device.
 
 **State: a first trial.** It works, but nothing has been released.
 
@@ -14,8 +14,8 @@ the device.
   in quotes are searched for only as they stand.
 - Reads only new and changed files after the first time, and can be
   searched while it still reads.
-- Has no network permission and no storage permission. It sees the one
-  folder you choose, and changes nothing in it.
+- Has no network permission and no storage permission. It sees only
+  the folders you choose, and changes nothing in them.
 - Says which files it cannot search: scans without text, files with a
   password, damaged ones.
 

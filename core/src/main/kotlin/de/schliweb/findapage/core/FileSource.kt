@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileNotFoundException
 
-/** The folder the user chose: the URI that grants access (a document tree
+/** A folder the user chose: the URI that grants access (a document tree
  *  on Android), the path its documents' paths start with, and a name. */
 @Serializable
 data class Folder(val uri: String, val path: String, val name: String)
