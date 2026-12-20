@@ -55,31 +55,20 @@ class RecognizedPage(val text: String, val words: List<Placed>) {
     }
 }
 
-/** Where the words of [query] stand on a page that was read off its picture. */
-fun spots(text: String, words: List<Placed>, query: SearchQuery): List<Spot> {
-    val folded = FoldedText(text)
-    return query.words.flatMap { word ->
-        buildList {
-            var at = folded.folded.indexOf(word)
-            while (at >= 0) {
-                val found = folded.original(at, at + word.length)
-                for (placed in words) {
-                    val from = maxOf(found.first, placed.start)
-                    val to = minOf(found.last + 1, placed.end)
-                    if (from >= to) continue
-                    // Letters are taken to be equally wide; on a page lying on its side this is along the wrong edge, so the whole word.
-                    val spot = placed.spot
-                    val size = (placed.end - placed.start).toFloat()
-                    val lying = spot.bottom - spot.top > spot.right - spot.left && size > 2
-                    if (lying) add(spot) else add(
-                        spot.copy(
-                            left = spot.left + (spot.right - spot.left) * (from - placed.start) / size,
-                            right = spot.left + (spot.right - spot.left) * (to - placed.start) / size,
-                        ),
-                    )
-                }
-                at = folded.folded.indexOf(word, at + word.length)
-            }
+/** Where the words of [query] stand on a page that was read off its
+ *  picture: for each place in the text one spot, or two when the word is
+ *  cut at a line's end. */
+fun spots(text: String, words: List<Placed>, query: SearchQuery): List<List<Spot>> =
+    FoldedText(text).places(query).map { found ->
+        words.mapNotNull { placed ->
+            val from = maxOf(found.first, placed.start)
+            val to = minOf(found.last + 1, placed.end)
+            if (from >= to) return@mapNotNull null
+            val spot = placed.spot
+            val size = (placed.end - placed.start).toFloat()
+            // Letters are taken to be equally wide. On a page lying on its side this would be the wrong edge: the whole word.
+            if (spot.bottom - spot.top > spot.right - spot.left && size > 2) return@mapNotNull spot
+            val letter = (spot.right - spot.left) / size
+            spot.copy(left = spot.left + letter * (from - placed.start), right = spot.left + letter * (to - placed.start))
         }
     }
-}

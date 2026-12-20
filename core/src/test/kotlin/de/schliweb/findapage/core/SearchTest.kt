@@ -49,6 +49,14 @@ class SearchTest {
     }
 
     @Test
+    fun everyPlaceIsAHitAndOverlappingWordsAreOne() = runBlocking {
+        val letter = document("a.pdf", "Rechnung und Stromrechnung", "nichts", "Rechnung")
+        val index = SearchIndex(listOf(letter), texts)
+        assertEquals(listOf(0, 0, 2), index.hitPages(letter, SearchQuery("rechnung")))
+        assertEquals(listOf(0, 0, 2), index.hitPages(letter, SearchQuery("rechnung stromrechnung")))
+    }
+
+    @Test
     fun everyPageWithAWordIsAHit() = runBlocking {
         val letter = document("Rechnung.pdf", "nichts", "Rechnung", "", "Garantie", "nichts", "Stromrechnung")
         val index = SearchIndex(listOf(letter), texts)

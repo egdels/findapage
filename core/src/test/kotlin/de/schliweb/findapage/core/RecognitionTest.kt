@@ -190,13 +190,13 @@ class RecognitionTest {
         assertEquals(listOf("Ihre", "Strom", "rechnung", "2024", "Haus-", "und"), page.words.map { page.text.substring(it.start, it.end) })
         // Both halves are marked, each on its line.
         val marks = spots(page.text, page.words, SearchQuery("stromrechnung"))
-        assertEquals(listOf(0.1f, 0.2f), marks.map { it.top })
+        assertEquals(listOf(0.1f, 0.2f), marks.single().map { it.top })
     }
 
     @Test
     fun aPartOfAWordIsMarkedInItsPlace() {
         val page = RecognizedPage.of(read(0, listOf(word("Grundsteuer"))))
-        val mark = spots(page.text, page.words, SearchQuery("steuer")).single()
+        val mark = spots(page.text, page.words, SearchQuery("steuer")).single().single()
         assertEquals(0.1f + 0.4f * 5 / 11, mark.left, 0.001f)
         assertEquals(0.5f, mark.right, 0.001f)
     }

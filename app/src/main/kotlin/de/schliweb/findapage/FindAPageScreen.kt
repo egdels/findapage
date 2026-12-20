@@ -74,7 +74,8 @@ fun FindAPageScreen(model: SearchViewModel) {
     val places = rememberSaveableStateHolder()
 
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding()) {
+        // The page goes behind the clock and the buttons of the system.
+        Column(if (loaded && open != null) Modifier else Modifier.safeDrawingPadding()) {
             when {
                 !loaded -> {}
                 contents.folders.isEmpty() -> Welcome { pick.launch(null) }

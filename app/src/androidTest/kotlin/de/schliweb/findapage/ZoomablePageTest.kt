@@ -15,6 +15,7 @@ import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,14 +36,15 @@ class ZoomablePageTest {
         compose.waitForIdle()
     }
 
-    private fun show() {
-        val shown = PdfPages.Page(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888), 1, emptyList())
+    private fun show(height: Int = 100, marks: List<List<RectF>> = emptyList(), left: Float = 0f, right: Float = 1f, current: Int? = null) {
+        val shown = PdfPages.Page(Bitmap.createBitmap(100, height, Bitmap.Config.ARGB_8888), 1, marks, left, right)
         compose.setContent {
             ZoomablePage(
                 shown,
                 "page",
                 { part, width, height -> this.part = part; Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) },
                 Modifier.size(300.dp),
+                current,
             )
         }
     }
@@ -54,10 +56,30 @@ class ZoomablePageTest {
         rest()
         assertEquals(1 / 2.5f, part!!.width(), 0.02f)
         assertEquals(0.5f, part!!.centerX(), 0.02f)
-        part = null
         page.performTouchInput { doubleClick(center) }
         rest()
-        assertEquals(null, part)
+        assertEquals("the whole page again", 1f, part!!.width(), 0.001f)
+    }
+
+    @Test
+    fun emptyMarginsAreLeftOut() {
+        show(left = 0.1f, right = 0.9f)
+        rest()
+        assertEquals(0.1f, part!!.left, 0.01f)
+        assertEquals(0.9f, part!!.right, 0.01f)
+        page.performTouchInput { swipeRight() }
+        rest()
+        assertEquals("sideways is the parent's", 0.1f, part!!.left, 0.01f)
+    }
+
+    @Test
+    fun aHitBelowTheScreenIsBroughtIntoIt() {
+        show(height = 400, marks = listOf(listOf(RectF(.4f, .6f, .6f, .62f))), current = 0)
+        rest()
+        assertTrue("$part", part!!.top < 0.6f && part!!.bottom > 0.62f)
+        page.performTouchInput { swipeUp() }
+        rest()
+        assertTrue("$part", part!!.top > 0.6f)
     }
 
     @Test
@@ -72,8 +94,7 @@ class ZoomablePageTest {
         rest()
         assertEquals(0f, part!!.left, 0.001f)
         page.performTouchInput { pinch(Offset(10f, 10f), center - Offset(5f, 5f), Offset(right - 10f, bottom - 10f), center + Offset(5f, 5f)) }
-        part = null
         rest()
-        assertEquals("the whole page again", null, part)
+        assertEquals("the whole page again", 1f, part!!.width(), 0.001f)
     }
 }

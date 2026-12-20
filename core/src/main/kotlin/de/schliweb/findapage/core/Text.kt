@@ -59,6 +59,25 @@ class FoldedText(text: String) {
     }
 }
 
+/** The places of [query]'s words in this text, in order; words that overlap are one place. */
+fun FoldedText.places(query: SearchQuery): List<IntRange> {
+    val found = query.words.flatMap { word ->
+        buildList {
+            var at = folded.indexOf(word)
+            while (at >= 0) {
+                add(original(at, at + word.length))
+                at = folded.indexOf(word, at + word.length)
+            }
+        }
+    }.sortedBy { it.first }
+    val places = mutableListOf<IntRange>()
+    for (place in found) {
+        val last = places.lastOrNull()
+        if (last != null && place.first <= last.last) places[places.size - 1] = last.first..maxOf(last.last, place.last) else places += place
+    }
+    return places
+}
+
 private fun fold(c: Char, out: StringBuilder) {
     if (c.code < 0x80) {
         out.append(if (c in 'A'..'Z') c + 32 else c)

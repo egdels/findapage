@@ -26,8 +26,10 @@ import java.io.FileNotFoundException
 /** The pages of one document as pictures. The file stays open until
  *  [close]: opening one with hundreds of pages takes a moment. */
 class PdfPages(private val context: Context, private val uri: Uri) {
-    /** The whole page, and where the words are, as parts of its width and height. */
-    class Page(val bitmap: Bitmap, val count: Int, val marks: List<RectF>)
+    /** The whole page. [marks] are the places of the words in their order,
+     *  each of one rectangle or more, in parts of its width and height;
+     *  between [left] and [right] it has something on it. */
+    class Page(val bitmap: Bitmap, val count: Int, val marks: List<List<RectF>> = emptyList(), val left: Float = 0f, val right: Float = 1f)
 
     private val lock = Mutex()
     private var closed = false
@@ -43,10 +45,16 @@ class PdfPages(private val context: Context, private val uri: Uri) {
         val bitmap = white(WIDTH, height)
         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
         val known = text()
-        val marks = spots(known, words(), search).map { RectF(it.left, it.top, it.right, it.bottom) } + spellings(known, search)
-            .flatMap { word -> page.searchText(word).flatMap { it.bounds }.map { tall(it, word.length) } }
-            .map { RectF(it.left / page.width, it.top / page.height, it.right / page.width, it.bottom / page.height) }
-        Page(bitmap, pdf.pageCount, marks)
+        val read = words()
+        val marks = if (read.isNotEmpty()) {
+            spots(known, read, search).map { spots -> spots.map { RectF(it.left, it.top, it.right, it.bottom) } }
+        } else {
+            found(page, spellings(known, search)).map { rects ->
+                rects.map { RectF(it.left / page.width, it.top / page.height, it.right / page.width, it.bottom / page.height) }
+            }
+        }
+        val (left, right) = written(bitmap)
+        Page(bitmap, pdf.pageCount, marks, left, right)
     }
 
     /** A [part] of the page (in parts of its width and height) in so many pixels. */
@@ -88,6 +96,41 @@ class PdfPages(private val context: Context, private val uri: Uri) {
     private fun white(width: Int, height: Int) =
         Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
 }
+
+/** The places of the words in the order of the text; a word inside one found already is no place of its own. */
+private fun found(page: PdfRenderer.Page, words: Set<String>): List<List<RectF>> {
+    class Match(val start: Int, val end: Int, val rects: List<RectF>)
+    val matches = words.flatMap { word -> page.searchText(word).map { Match(it.textStartIndex, it.textStartIndex + word.length, it.bounds.map { tall(it, word.length) }) } }
+    var end = -1
+    return matches.sortedWith(compareBy<Match> { it.start }.thenByDescending { it.end }).filter { match ->
+        (match.start >= end).also { if (it) end = match.end }
+    }.map { it.rects }
+}
+
+/** Between which parts of its width the page has something on it, with a
+ *  little air. The edge of a scan that is darker counts as well, and then
+ *  nothing is cut off. */
+private fun written(bitmap: Bitmap): Pair<Float, Float> {
+    val small = Bitmap.createScaledBitmap(bitmap, maxOf(1, bitmap.width / 8), maxOf(1, bitmap.height / 8), true)
+    val pixels = IntArray(small.width * small.height)
+    small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
+    val shades = IntArray(256)
+    for (pixel in pixels) shades[pixel shr 8 and 0xFF]++
+    val paper = shades.indices.maxBy { shades[it] }
+    val columns = (0 until small.width).filter { x ->
+        (0 until small.height).count { y -> kotlin.math.abs((pixels[y * small.width + x] shr 8 and 0xFF) - paper) > STANDS_OUT } >= 2
+    }
+    if (columns.isEmpty()) return 0f to 1f
+    val left = columns.first().toFloat() / small.width - AIR
+    val right = (columns.last() + 1f) / small.width + AIR
+    // A page with three words in the middle is not blown up to these.
+    val more = maxOf(0f, LEAST_SHOWN - (right - left)) / 2
+    return maxOf(0f, left - more) to minOf(1f, right + more)
+}
+
+private const val STANDS_OUT = 48
+private const val AIR = 0.02f
+private const val LEAST_SHOWN = 0.65f
 
 /** The invisible text of a scan has a font without shapes (MakeACopy,
  *  Tesseract): the system gives such a word the right place and width but
