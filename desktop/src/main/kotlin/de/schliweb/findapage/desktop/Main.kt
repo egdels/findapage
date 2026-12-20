@@ -10,6 +10,7 @@ import javafx.css.PseudoClass
 import javafx.geometry.Rectangle2D
 import javafx.scene.Scene
 import javafx.scene.control.Alert
+import javafx.scene.image.Image
 import javafx.stage.Screen
 import javafx.stage.Stage
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,8 @@ class App : Application() {
         this.desk = desk
         val window = MainWindow(desk, scope, openElsewhere = { hostServices.showDocument(it.toUri().toString()) }, showInFolder = ::showInFolder)
         stage.title = "FindAPage"
+        // For the portable app: nothing else tells Linux and Windows about it.
+        App::class.java.getResourceAsStream("icon.png")?.use { stage.icons += Image(it) }
         stage.scene = Scene(window, 1200.0, 800.0)
         stage.minWidth = 640.0
         stage.minHeight = 420.0

@@ -105,7 +105,7 @@ class DiskFileSource(private val memory: Path? = null) : FileSource {
 
         private fun isHidden(name: String) = name.startsWith(".") || name.lowercase() in BINS
 
-        private fun isMountPoint(path: String) = listOf("/Volumes/", "/mnt/", "/media/", "/run/media/").any(path::startsWith)
+        private fun isMountPoint(path: String) = listOf("/Volumes/", "/mnt/", "/media/", "/run/media/", "/run/user/").any(path::startsWith)
 
         fun slashed(path: Path): String = path.toString().replace('\\', '/')
 

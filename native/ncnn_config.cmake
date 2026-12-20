@@ -19,6 +19,11 @@ findapage_ncnn_set(NCNN_PYTHON OFF)
 findapage_ncnn_set(NCNN_C_API OFF)
 findapage_ncnn_set(NCNN_VULKAN OFF)
 findapage_ncnn_set(NCNN_BENCHMARK OFF)
+if(NOT ANDROID)
+    # Each net runs with one thread there, the app has its own; and OpenMP
+    # would be one more library that a Linux must have.
+    findapage_ncnn_set(NCNN_OPENMP OFF)
+endif()
 
 # FindAPage hands over float tensors; NCNN never touches pixels.
 findapage_ncnn_set(NCNN_PIXEL OFF)
@@ -48,7 +53,7 @@ findapage_ncnn_set(NCNN_ARM86SVEBF16 OFF)
 findapage_ncnn_set(NCNN_ARM86SVEI8MM OFF)
 findapage_ncnn_set(NCNN_ARM86SVEF32MM OFF)
 
-# x86 runs on emulators only: the common instruction sets, not the rare
+# The common x86 instruction sets, chosen when it runs, not the rare
 # and large ones.
 findapage_ncnn_set(NCNN_AVX512 OFF)
 findapage_ncnn_set(NCNN_AVXVNNI OFF)

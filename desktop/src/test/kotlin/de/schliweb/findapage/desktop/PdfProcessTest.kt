@@ -137,7 +137,7 @@ class PdfProcessTest {
 
     @Test
     fun theProcessIsShutIn() {
-        assumeTrue(File(PdfProcess.SANDBOX).canExecute())
+        assumeTrue(File.separatorChar == '/')
         val secret = Files.createTempFile(Path.of(System.getProperty("user.home")), ".findapage-test", ".txt")
         try {
             Files.writeString(secret, "x")
@@ -145,7 +145,7 @@ class PdfProcessTest {
             val main = command.indexOf("de.schliweb.findapage.desktop.PdfWorkerKt")
             command[main] = "de.schliweb.findapage.desktop.ProbeKt"
             val said = ProcessBuilder(command + listOf(secret.toString(), path("a").toString())).directory(File(System.getProperty("java.home"))).start().inputStream.bufferedReader().readText()
-            assertEquals("read no, write no, net no, run no", said.trim())
+            assertEquals("read no, write no, net no, delete no, run no", said.trim())
         } finally {
             Files.delete(secret)
         }

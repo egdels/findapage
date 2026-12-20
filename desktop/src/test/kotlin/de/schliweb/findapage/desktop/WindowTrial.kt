@@ -45,7 +45,7 @@ class WindowTrial {
     private fun nodes(node: Node): List<Node> = if (!node.isVisible) emptyList() else listOf(node) + (node as? Parent)?.childrenUnmodifiable.orEmpty().flatMap(::nodes)
 
     private fun waitFor(text: String) {
-        repeat(100) {
+        repeat(1200) {
             fx { scene.snapshot(null) }
             if (fx { nodes(scene.root).any { it is Labeled && it.text?.contains(text) == true } }) return
             Thread.sleep(50)

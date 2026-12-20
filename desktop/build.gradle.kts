@@ -145,26 +145,135 @@ val parts = tasks.register<Sync>("parts") {
     into(layout.buildDirectory.dir("parts"))
 }
 
-/** The app with a small Java of its own, as a folder (macOS: an .app). */
-tasks.register<Exec>("appImage") {
-    val out = layout.buildDirectory.dir("image")
-    inputs.files(parts, javafx)
+/**
+ * JavaFX brings its system libraries inside the .jar and would unpack them
+ * into the user's home at the first start. As .jmod files they become a
+ * fixed part of the app's Java instead.
+ */
+abstract class MakeJmods : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val jars: ConfigurableFileCollection
+
+    @get:Input
+    abstract val jdk: Property<String>
+
+    @get:OutputDirectory
+    abstract val folder: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @get:Inject
+    abstract val archives: ArchiveOperations
+
+    @get:Inject
+    abstract val programs: ExecOperations
+
+    @TaskAction
+    fun make() {
+        files.delete { delete(folder) }
+        folder.get().asFile.mkdirs()
+        val libraries = listOf("*.dll", "*.so", "*.dylib")
+        for (jar in jars) {
+            val module = Regex("javafx-([a-z]+)-.*").matchEntire(jar.name)!!.groupValues[1]
+            val parts = File(temporaryDir, module)
+            files.sync {
+                from(archives.zipTree(jar)) {
+                    include(libraries)
+                    // Files of Microsoft that Java has as well: two of a name cannot go into one Java.
+                    exclude("api-ms-win-*.dll", "ucrtbase.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+                    into("libs")
+                }
+                from(archives.zipTree(jar)) {
+                    exclude(libraries + "META-INF/**")
+                    into("classes")
+                }
+                into(parts)
+            }
+            val command = mutableListOf("${jdk.get()}/bin/jmod", "create", "--class-path", "$parts/classes")
+            if (File(parts, "libs").isDirectory) command += listOf("--libs", "$parts/libs")
+            programs.exec { commandLine(command + "${folder.get()}/javafx.$module.jmod") }
+        }
+    }
+}
+
+val jdkHome = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile
+val jmods = tasks.register<MakeJmods>("jmods") {
+    jars.from(javafx)
+    jdk = jdkHome.path
+    folder = layout.buildDirectory.dir("jmods")
+}
+val desktopVersion = providers.gradleProperty("desktopVersion").get()
+val processor = if (arm) "arm64" else "x86_64"
+val icon = file("packaging/icon." + if (isMac) "icns" else if (isWindows) "ico" else "png").path
+
+fun jpackage(name: String, type: String, folder: String, more: List<String> = emptyList()) = tasks.register<Exec>(name) {
+    val out = layout.buildDirectory.dir(folder)
+    inputs.files(parts, jmods)
     inputs.dir("packaging")
     outputs.dir(out)
-    val jdk = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile
     val before = out.get().asFile
     doFirst { before.deleteRecursively() }
-    val arguments = mutableListOf(
-        "$jdk/bin/jpackage", "--type", "app-image", "--name", "FindAPage",
-        "--app-version", providers.gradleProperty("desktopVersion").get(), "--vendor", "Schliweb", "--dest", before.path,
-        "--input", layout.buildDirectory.dir("parts").get().asFile.path, "--main-jar", tasks.jar.get().archiveFileName.get(), "--main-class", appMain,
-        "--module-path", files(javafx).asPath, "--add-modules", "javafx.controls,jdk.localedata",
-        // bin/java stays: the PDF reader is started with it.
-        "--jlink-options", "--strip-debug --no-man-pages --no-header-files --include-locales=en,de",
-        "--java-options", "--enable-native-access=javafx.graphics,ALL-UNNAMED", "--java-options", "-Dfindapage.pdfium=\$APPDIR/$pdfiumName",
-        "--java-options", "-Dfindapage.ncnn.library=\$APPDIR/$ncnnName", "--java-options", "-Dfindapage.models=\$APPDIR/paddleocr",
-        "--java-options", "-Xmx1g",
+    commandLine(
+        listOf(
+            "$jdkHome/bin/jpackage", "--type", type, "--name", "FindAPage", "--app-version", desktopVersion, "--vendor", "Schliweb",
+            "--description", "Finds words in scanned PDFs", "--icon", icon, "--dest", before.path,
+            "--input", layout.buildDirectory.dir("parts").get().asFile.path, "--main-jar", tasks.jar.get().archiveFileName.get(), "--main-class", appMain,
+            "--module-path", layout.buildDirectory.dir("jmods").get().asFile.path, "--add-modules", "javafx.controls,jdk.localedata",
+            // bin/java stays: the PDF reader is started with it.
+            "--jlink-options", "--strip-debug --no-man-pages --no-header-files --include-locales=en,de",
+        ) + javaOptions("\$APPDIR", "/").flatMap { listOf("--java-options", it) } +
+            (if (isMac) listOf("--mac-package-identifier", "de.schliweb.findapage.desktop") else emptyList()) + more,
     )
-    if (isMac) arguments += listOf("--mac-package-identifier", "de.schliweb.findapage.desktop", "--icon", file("packaging/icon.icns").path)
-    commandLine(arguments)
+}
+
+fun javaOptions(app: String, slash: String) = listOf(
+    "--enable-native-access=javafx.graphics,ALL-UNNAMED", "-Dfindapage.pdfium=$app$slash$pdfiumName",
+    "-Dfindapage.ncnn.library=$app$slash$ncnnName", "-Dfindapage.models=$app${slash}paddleocr", "-Xmx1g",
+)
+
+/** The app with a small Java of its own, as a folder (macOS: an .app). */
+val appImage = jpackage("appImage", "app-image", "image")
+
+/** .dmg, .msi (needs the WiX Toolset) or .deb (needs fakeroot). */
+jpackage(
+    "installer", if (isMac) "dmg" else if (isWindows) "msi" else "deb", "installer",
+    when {
+        isMac -> emptyList()
+        // The same for every version, so that a new one replaces the old one.
+        isWindows -> listOf("--win-upgrade-uuid", "5E0B7C0E-8D0B-4B57-9C43-6B7B7E2A41D6", "--win-menu", "--win-menu-group", "Schliweb", "--win-per-user-install")
+        else -> listOf(
+            "--resource-dir", file("packaging/linux").path, "--license-file", rootProject.file("LICENSE").path,
+            "--linux-package-name", "findapage", "--linux-shortcut", "--linux-app-category", "utils", "--linux-menu-group", "Office",
+        )
+    },
+)
+
+/** Nothing to install: unpack it anywhere and start it. */
+if (isWindows) {
+    // Where FindAPage.exe may not be started, its Java can be started by hand.
+    val bat = tasks.register("portableBat") {
+        val out = layout.buildDirectory.file("portableBat/FindAPage.bat")
+        val line = "start \"\" \"%~dp0runtime\\bin\\javaw.exe\" --add-modules javafx.controls " +
+            javaOptions("%~dp0app", "\\").joinToString(" ") { "\"$it\"" } + " -cp \"%~dp0app\\*\" $appMain"
+        inputs.property("line", line)
+        outputs.file(out)
+        doLast { out.get().asFile.writeText("@echo off\r\nrem Starts FindAPage with the Java that comes with it.\r\n$line\r\n") }
+    }
+    tasks.register<Zip>("portable") {
+        from(appImage)
+        from(bat) { into("FindAPage") }
+        archiveFileName = "FindAPage-$desktopVersion-windows-$processor.zip"
+        destinationDirectory = layout.buildDirectory.dir("portable")
+    }
+} else if (!isMac) {
+    tasks.register<Tar>("portable") {
+        from(appImage)
+        // Else the programs inside cannot be started.
+        useFileSystemPermissions()
+        compression = Compression.GZIP
+        archiveFileName = "FindAPage-$desktopVersion-linux-$processor.tar.gz"
+        destinationDirectory = layout.buildDirectory.dir("portable")
+    }
 }

@@ -5,6 +5,7 @@ package de.schliweb.findapage.desktop
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.File
 import java.io.FileDescriptor
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -41,9 +42,13 @@ internal const val MOST_BLOCKS = 32
 fun main(arguments: Array<String>) {
     val input = DataInputStream(FileInputStream(FileDescriptor.`in`).buffered(1 shl 16))
     val output = DataOutputStream(FileOutputStream(FileDescriptor.out).buffered(1 shl 16))
+    if (System.getProperty("os.name") == "Linux") LinuxSandbox.enter(readable(arguments[0]))
     PdfWorker(Pdfium(arguments[0]), input, output).run()
     exitProcess(0)
 }
+
+/** What the process has to read itself: Java, its classes, PDFium. */
+internal fun readable(library: String) = listOf(System.getProperty("java.home"), library) + System.getProperty("java.class.path").split(File.pathSeparator)
 
 private class PdfWorker(private val pdfium: Pdfium, private val input: DataInputStream, private val output: DataOutputStream) {
     private var open: Pdfium.Document? = null

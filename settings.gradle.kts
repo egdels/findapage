@@ -19,6 +19,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "FindAPage"
 include(":core")
-include(":app")
+// The apps for computers are built without an Android SDK.
+if (System.getenv("ANDROID_HOME") != null || file("local.properties").exists()) include(":app")
 include(":samples")
 include(":desktop")

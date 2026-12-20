@@ -35,8 +35,8 @@ class Letters(val text: String, val boxes: FloatArray)
 /**
  * The app's end of one [PdfWorker]. PDFs come from anywhere, and a library
  * in C++ reads them: so it does that in a process that is shut in as far as
- * the system allows (macOS: no network, no writing, no look into the
- * folders of the user), and is ended when it takes too long.
+ * the system allows (macOS and Linux: no network, no writing, no look
+ * into the folders of the user), and is ended when it takes too long.
  *
  * An IOException means that the file could not be read now. One thread at a
  * time, and after [Damaged] or an IOException look at [alive].
