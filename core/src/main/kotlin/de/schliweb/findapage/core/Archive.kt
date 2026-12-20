@@ -37,10 +37,15 @@ class Archive(
     private val source: FileSource,
     private val reader: PdfReader,
     private val log: (String) -> Unit = {},
+    /** A higher version than before reads once more what the older one read off pictures. */
+    private val recognition: RecognitionVersion = RecognitionVersion(1),
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     /** For the tests. */
     private val newFiles: (File, Int) -> TextFiles = ::TextFiles,
 ) {
+    /** [everything]: all those pages; else only documents in which no text was found. */
+    data class RecognitionVersion(val number: Int, val everything: Boolean = false)
+
     class Contents(val folders: List<Folder>, val documents: List<Document>, val texts: TextFiles)
 
     data class Summary(
@@ -98,6 +103,7 @@ class Archive(
             // The text is gone or cut short: the folders are read again.
             startAnew(stored?.folders.orEmpty())
         }
+        readAgain()
         loaded = true
     }
 
@@ -116,6 +122,39 @@ class Archive(
             _contents.value = Contents(now.folders, now.documents.map { if (it.waiting == null) counted(it, now.texts) else it }, now.texts)
             unsaved = true
         }
+    }
+
+    /** Lets pages that an older recognition read wait for this one. */
+    private fun readAgain() {
+        val now = _contents.value
+        fun older(document: Document) = document.recognized != null && (document.recognizedBy ?: 1) < recognition.number
+        if (now.documents.none(::older)) return
+        val documents = now.documents.map { document ->
+            if (!older(document)) return@map document
+            try {
+                again(document, now.texts)
+            } catch (e: IOException) {
+                // It stays as it is until the next start.
+                log("a document could not be prepared: ${e.javaClass.simpleName}")
+                document
+            }
+        }
+        _contents.value = Contents(now.folders, documents, now.texts)
+        unsaved = true
+        save()
+    }
+
+    private fun again(document: Document, texts: TextFiles): Document {
+        val done = document.copy(recognizedBy = recognition.number)
+        if (document.state == State.NO_TEXT) return counted(done.copy(recognized = null), texts)
+        if (!recognition.everything) return done
+        val words = List(document.pageCount) { texts.words(document, it) }
+        // Text with places was read off a picture, the other came with the file.
+        val pages = List(document.pageCount) { if (words[it].isEmpty()) texts.page(document, it) else "" }
+        if (pages.none(String::isEmpty)) return done
+        val state = if (pages.all(String::isEmpty)) State.NO_TEXT else State.SEARCHABLE
+        val place = texts.add(PreparedText(document.name, pages))
+        return counted(done.copy(state = state, place = place, recognized = null), texts)
     }
 
     private fun counted(document: Document, texts: TextFiles) =
@@ -320,7 +359,7 @@ class Archive(
             fun keep(upTo: Int, waiting: Int) {
                 storing = true
                 val state = if (pages.all(String::isEmpty)) State.NO_TEXT else State.SEARCHABLE
-                replace(document.copy(state = state, recognized = upTo, waiting = waiting, place = texts.add(PreparedText(document.name, pages, words))))
+                replace(document.copy(state = state, recognized = upTo, recognizedBy = recognition.number, waiting = waiting, place = texts.add(PreparedText(document.name, pages, words))))
                 kept = read
                 storing = false
                 if (clock() - savedAt >= SAVE_EVERY_MS) save()

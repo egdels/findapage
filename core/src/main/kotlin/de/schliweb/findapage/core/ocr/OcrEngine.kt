@@ -90,17 +90,17 @@ class OcrEngine(private val models: OcrModels, private val detectionMaxSide: Int
      * upside down is up to the recogniser, which reads its longest lines
      * both ways round and is clearly surer of the right one.
      */
-    fun recognize(page: PageImage): Upright {
-        val boxes = detect(page)
+    fun recognize(page: PageImage, side: Int = detectionMaxSide): Upright {
+        val boxes = detect(page, side)
         val elongated = boxes.map { it.bounds }.filter { max(it.width, it.height) >= ELONGATED * min(it.width, it.height) }
         val tall = elongated.count { it.height > it.width }
-        if (tall < MIN_LINES || tall <= 2 * (elongated.size - tall)) return judge(page, boxes, 0)
+        if (tall < MIN_LINES || tall <= 2 * (elongated.size - tall)) return judge(page, boxes, 0, side)
         val turned = page.turned(90)
-        return judge(turned, detect(turned), 90)
+        return judge(turned, detect(turned, side), 90, side)
     }
 
     /** [upright] (the page turned by [turn]) or the other way round. */
-    private fun judge(upright: PageImage, boxes: List<TextBox>, turn: Int): Upright {
+    private fun judge(upright: PageImage, boxes: List<TextBox>, turn: Int, side: Int): Upright {
         val lines = longestLines(boxes)
         if (lines.size < MIN_LINES) return read(upright, boxes, turn, emptyMap())
         val probes = inParallel(lines.size) { k ->
@@ -112,7 +112,7 @@ class OcrEngine(private val models: OcrModels, private val detectionMaxSide: Int
             return read(upright, boxes, turn, done)
         }
         val flipped = upright.turned(180)
-        return read(flipped, detect(flipped), (turn + 180) % 360, emptyMap())
+        return read(flipped, detect(flipped, side), (turn + 180) % 360, emptyMap())
     }
 
     private class Crop(val image: PageImage, val reading: Reading)
@@ -163,8 +163,8 @@ class OcrEngine(private val models: OcrModels, private val detectionMaxSide: Int
         .sortedByDescending { boxes[it].quad.bounds().width }.take(ORIENTATION_LINES)
 
     /** Text boxes in page coordinates, clamped to the page. */
-    private fun detect(page: PageImage): List<TextBox> {
-        val lb = DetLetterbox.of(page.width, page.height, detectionMaxSide)
+    private fun detect(page: PageImage, side: Int): List<TextBox> {
+        val lb = DetLetterbox.of(page.width, page.height, side)
         val argb = page.render(lb.width, lb.height, doubleArrayOf(lb.scale, 0.0, lb.padX, 0.0, lb.scale, lb.padY), BLACK).argb()
         val out = models.detector.run(Tensor(bgrNormalized(argb), longArrayOf(1, 3, lb.height.toLong(), lb.width.toLong())))
         val mapH = out.shape[out.shape.size - 2].toInt()

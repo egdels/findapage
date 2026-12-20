@@ -45,6 +45,16 @@ class DiskPictureReaderTest {
         }
     }
 
+    @Test
+    fun readsWritingThatIsVerySmall() = DiskPictureReader().use { reader ->
+        val lines = List(30) { "Kleingedrucktes über die Versicherung" }
+        val notes = read(Scans.write(folder.root.toPath().resolve("notes.pdf"), listOf(lines), size = 13f), 1, reader).single().text
+        assertTrue(notes, notes.split("Versicherung").size > 27)
+        // Two tiny lines on an otherwise empty page.
+        val tiny = read(Scans.write(folder.root.toPath().resolve("tiny.pdf"), listOf(lines.take(2)), size = 10f), 1, reader).single().text
+        assertTrue(tiny, "Versicherung" in tiny)
+    }
+
     /** -Ptrial=FOLDER: how fast and how well, with invented pages. */
     @Test
     fun measure() {

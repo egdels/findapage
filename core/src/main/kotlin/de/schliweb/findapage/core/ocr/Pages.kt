@@ -3,14 +3,32 @@
 
 package de.schliweb.findapage.core.ocr
 
+import de.schliweb.findapage.core.RecognizedPage
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Pixels for each point of a page that is to be read: A4 at 200 dpi,
- *  smaller pages as large as that, long receipts and posters with bounds. */
-fun readingScale(width: Double, height: Double): Double = min(max(LONG_SIDE / max(width, height), DPI / 72), sqrt(MAX_PIXELS / (width * height)))
+/** Pixels for each point of a page that is to be read: A4 at 200 dpi, or
+ *  300 when [fine], smaller pages as large as that, long receipts and
+ *  posters with bounds. */
+fun readingScale(width: Double, height: Double, fine: Boolean = false): Double {
+    val more = if (fine) 1.5 else 1.0
+    return min(more * max(LONG_SIDE / max(width, height), DPI / 72), sqrt(MAX_PIXELS / (width * height)))
+}
+
+/**
+ * Reads the [picture] of a page. When that brings less than two lines of
+ * letters although the page is not blank, the writing may be too small:
+ * then the page is looked at once more, larger ([fine]) and closer.
+ */
+fun OcrEngine.read(picture: PageImage, fine: () -> PageImage?): RecognizedPage {
+    if (picture.isBlank()) return RecognizedPage("", emptyList())
+    val first = RecognizedPage.of(recognize(picture))
+    if (first.text.count(Char::isLetterOrDigit) >= LITTLE) return first
+    val second = RecognizedPage.of(recognize(fine() ?: return first, NcnnModels.FINE_SIDE))
+    return if (second.text.length > first.text.length) second else first
+}
 
 /** The back of a sheet, or an empty one: nothing that stands out from the paper. */
 fun PageImage.isBlank(): Boolean {
@@ -27,7 +45,8 @@ fun PageImage.isBlank(): Boolean {
 /** The detector and the Latin recogniser of PP-OCRv5 in NCNN. */
 class NcnnModels(private val detectorNet: NcnnNet, private val recognizerNet: NcnnNet, override val vocab: Vocab) : OcrModels, AutoCloseable {
     override val detector = OcrModel { input ->
-        val out = detectorNet.run(input)
+        // One page at a time: at [FINE_SIDE] each takes several hundred megabytes.
+        val out = synchronized(detectorNet) { detectorNet.run(input) }
         Tensor(out.data, longArrayOf(1, 1, out.height.toLong(), out.width.toLong()))
     }
     override val recognizer = OcrModel { input ->
@@ -48,8 +67,15 @@ class NcnnModels(private val detectorNet: NcnnNet, private val recognizerNet: Nc
         const val RECOGNIZER = "latin_PP-OCRv5_mobile_rec"
         const val VOCAB = "${RECOGNIZER}_dict.txt"
 
-        /** Half the memory of 1920, and on letters nothing lost. */
+        /** For phones: half the memory of [FINE_SIDE]. Finds writing from
+         *  8 points on; of footnotes with 5 to 6 points one word in twenty is lost. */
         const val DETECTION_SIDE = 960
+
+        /** Finds writing from 5 points on and most of that with 4. */
+        const val FINE_SIDE = 1920
+
+        /** Goes up when pages would be read better than before. */
+        const val VERSION = 2
     }
 }
 
@@ -112,6 +138,7 @@ class ArgbImage(override val width: Int, override val height: Int, private val p
 private operator fun DoubleArray.component6() = this[5]
 
 private const val BLANK = 8
+private const val LITTLE = 100
 private const val DPI = 200.0
 private const val LONG_SIDE = 2339.0
-private const val MAX_PIXELS = 8_000_000.0
+private const val MAX_PIXELS = 9_000_000.0

@@ -15,7 +15,7 @@ import de.schliweb.findapage.core.ocr.NcnnModels
 import de.schliweb.findapage.core.ocr.NcnnNet
 import de.schliweb.findapage.core.ocr.OcrEngine
 import de.schliweb.findapage.core.ocr.Vocab
-import de.schliweb.findapage.core.ocr.isBlank
+import de.schliweb.findapage.core.ocr.read
 import de.schliweb.findapage.core.ocr.readingScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -56,22 +56,22 @@ class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
     }
 
     private fun read(pdf: PdfRenderer, index: Int): RecognizedPage {
-        val bitmap = try {
-            pdf.openPage(index).use(::picture)
+        val bitmaps = mutableListOf<Bitmap>()
+        fun draw(fine: Boolean): BitmapPageImage? = try {
+            BitmapPageImage(pdf.openPage(index).use { picture(it, fine) }.also(bitmaps::add))
         } catch (_: RuntimeException) {
             // A damaged page costs only itself.
-            return RecognizedPage("", emptyList())
+            null
         }
         return try {
-            val image = BitmapPageImage(bitmap)
-            if (image.isBlank()) RecognizedPage("", emptyList()) else RecognizedPage.of(engine.value.recognize(image))
+            engine.value.read(draw(fine = false) ?: return RecognizedPage("", emptyList())) { draw(fine = true) }
         } finally {
-            bitmap.recycle()
+            bitmaps.forEach(Bitmap::recycle)
         }
     }
 
-    private fun picture(page: PdfRenderer.Page): Bitmap {
-        val scale = readingScale(page.width.toDouble(), page.height.toDouble())
+    private fun picture(page: PdfRenderer.Page, fine: Boolean): Bitmap {
+        val scale = readingScale(page.width.toDouble(), page.height.toDouble(), fine)
         val bitmap = Bitmap.createBitmap(max(1, (page.width * scale).toInt()), max(1, (page.height * scale).toInt()), Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.WHITE)
         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

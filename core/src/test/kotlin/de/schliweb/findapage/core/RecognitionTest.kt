@@ -63,6 +63,36 @@ class RecognitionTest {
         assertTrue(!archive.document().waitsForRecognition)
     }
 
+    private suspend fun better(everything: Boolean) =
+        Archive(temporary.root, source, reader, recognition = Archive.RecognitionVersion(2, everything)).apply { load(); scan() }
+
+    @Test
+    fun aBetterRecognitionReadsPicturesOnceMoreButKeepsTextOfTheFile() = runTest {
+        layer = listOf("Text der Datei", "")
+        archive().recognize { _, _, page -> page(page("ungenau")) }
+        val next = better(everything = true)
+        assertEquals(listOf("Text der Datei", ""), listOf(next.text(0), next.text(1)))
+        next.recognize { _, pages, page ->
+            assertEquals(listOf(1), pages)
+            page(page("genau"))
+        }
+        assertEquals("genau", next.text(1))
+        // Only once.
+        val last = better(everything = true)
+        assertEquals("genau", last.text(1))
+        last.recognize { _, _, _ -> error("nothing waits") }
+    }
+
+    @Test
+    fun aBetterRecognitionOnThePhoneTriesOnlyWhatHasNoText() = runTest {
+        files = listOf(ScannedFile("uri:a", "briefe/a.pdf", 10, 2), ScannedFile("uri:b", "briefe/b.pdf", 10, 1))
+        archive().recognize { document, pages, page -> for (i in pages) page(if (document.uri == "uri:a") page("Seite $i") else RecognizedPage("", emptyList())) }
+        val next = better(everything = false)
+        assertEquals(listOf("uri:b"), next.contents.value.documents.filter { it.waitsForRecognition }.map { it.uri })
+        next.recognize(twoPages)
+        better(everything = false).recognize { _, _, _ -> error("nothing waits") }
+    }
+
     @Test
     fun goesOnWhereItWasStopped() = runTest {
         val archive = archive()

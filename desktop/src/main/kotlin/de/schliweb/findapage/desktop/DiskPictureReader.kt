@@ -11,7 +11,7 @@ import de.schliweb.findapage.core.ocr.NcnnModels
 import de.schliweb.findapage.core.ocr.NcnnNet
 import de.schliweb.findapage.core.ocr.OcrEngine
 import de.schliweb.findapage.core.ocr.Vocab
-import de.schliweb.findapage.core.ocr.isBlank
+import de.schliweb.findapage.core.ocr.read
 import de.schliweb.findapage.core.ocr.readingScale
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +31,7 @@ class DiskPictureReader(
     private val readers: Int = maxOf(2, Runtime.getRuntime().availableProcessors() - 2),
 ) : Recognizer, AutoCloseable {
     private val models = lazy(::load)
-    private val engine = lazy { OcrEngine(models.value, NcnnModels.DETECTION_SIDE, readers) }
+    private val engine = lazy { OcrEngine(models.value, NcnnModels.FINE_SIDE, readers) }
 
     override suspend fun read(document: Document, pages: List<Int>, page: suspend (RecognizedPage) -> Unit) = withContext(Dispatchers.IO) {
         Pictures(Path.of(document.path)).use { pictures ->
@@ -43,8 +43,8 @@ class DiskPictureReader(
                     if (begun.size >= atOnce) page(begun.removeFirst().await())
                     begun += async {
                         ensureActive()
-                        val picture = pictures.draw(index)
-                        if (picture == null || picture.isBlank()) RecognizedPage("", emptyList()) else RecognizedPage.of(engine.value.recognize(picture))
+                        val picture = pictures.draw(index, fine = false)
+                        if (picture == null) RecognizedPage("", emptyList()) else engine.value.read(picture) { pictures.draw(index, fine = true) }
                     }
                 }
                 for (read in begun) page(read.await())
@@ -76,10 +76,10 @@ class DiskPictureReader(
         }
 
         @Synchronized
-        fun draw(index: Int): ArgbImage? = try {
+        fun draw(index: Int, fine: Boolean): ArgbImage? = try {
             val (process, _) = ready()
             val (width, height) = process.size(index)
-            val wide = ceil(width * readingScale(width.toDouble(), height.toDouble())).toInt().coerceIn(1, PdfProcess.HIGHEST)
+            val wide = ceil(width * readingScale(width.toDouble(), height.toDouble(), fine)).toInt().coerceIn(1, PdfProcess.HIGHEST)
             val drawn = process.draw(index, wide)
             val pixels = IntArray(drawn.width * drawn.height)
             drawn.pixels.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(pixels)
@@ -100,7 +100,7 @@ class DiskPictureReader(
     }
 
     companion object {
-        const val AT_ONCE = 3
+        const val AT_ONCE = 2
 
         private fun load(): NcnnModels {
             val folder = File(checkNotNull(System.getProperty("findapage.models")))

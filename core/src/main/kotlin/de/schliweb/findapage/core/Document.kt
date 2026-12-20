@@ -34,6 +34,8 @@ data class Document(
     val recognized: Int? = null,
     /** How many pages are yet to be read off their pictures; null in an index that did not count them. */
     val waiting: Int? = null,
+    /** The version of the recognition that read them; null for the first one. */
+    val recognizedBy: Int? = null,
 ) {
     val waitsForRecognition: Boolean get() = (waiting ?: 0) > 0
 

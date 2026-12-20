@@ -7,6 +7,7 @@ import de.schliweb.findapage.core.Archive
 import de.schliweb.findapage.core.Folder
 import de.schliweb.findapage.core.Paths
 import de.schliweb.findapage.core.Searching
+import de.schliweb.findapage.core.ocr.NcnnModels
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,7 +55,7 @@ class Desk(directory: Path) : AutoCloseable {
 
     class AlreadyRunning : Exception()
 
-    private val archive = Archive(directory.resolve("index").toFile(), DiskFileSource(), reader, log = ::trace)
+    private val archive = Archive(directory.resolve("index").toFile(), DiskFileSource(), reader, log = ::trace, recognition = Archive.RecognitionVersion(NcnnModels.VERSION, everything = true))
     val contents = archive.contents
     val progress = archive.progress
 
