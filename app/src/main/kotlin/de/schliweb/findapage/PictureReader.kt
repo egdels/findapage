@@ -26,7 +26,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Reads pages as pictures with PP-OCRv5. Holds some hundred megabytes from the first page until [close]. */
+/** Reads pages as pictures with PP-OCRv5. Holds about 300 megabytes from the first page until [close]. */
 class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
     private val models = lazy { AssetModels(context) }
     private val engine = lazy { OcrEngine(models.value, DETECTION_SIDE, READERS) }

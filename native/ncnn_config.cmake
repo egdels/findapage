@@ -1,8 +1,8 @@
 # Copyright (C) 2026 Christian Kierdorf
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# How the bundled NCNN is built: CPU only, single precision only, and only
-# the layers in layers.config. Included before add_subdirectory(<ncnn>);
+# How the bundled NCNN is built: CPU only, and only the layers in
+# layers.config. Included before add_subdirectory(<ncnn>);
 # NCNN_SOURCE_DIR points to the NCNN checkout.
 
 function(findapage_ncnn_set name value)
@@ -27,13 +27,17 @@ findapage_ncnn_set(NCNN_PIXEL_AFFINE OFF)
 findapage_ncnn_set(NCNN_PIXEL_DRAWING OFF)
 findapage_ncnn_set(NCNN_SIMPLEOCV OFF)
 
-# Single precision only: with half precision 5 of 538 test lines read
-# differently. Leaving the reduced-precision code out also keeps the
-# library small.
+# Single and half precision (ARM82), see newNet in ncnn_jni.cpp. Leaving the
+# other reduced-precision code out keeps the library small.
 findapage_ncnn_set(NCNN_INT8 OFF)
 findapage_ncnn_set(NCNN_BF16 OFF)
 findapage_ncnn_set(NCNN_WEIGHT_QUANT OFF)
-findapage_ncnn_set(NCNN_ARM82 OFF)
+# For 64 bit only: with it NCNN does not compile for armeabi-v7a.
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    findapage_ncnn_set(NCNN_ARM82 ON)
+else()
+    findapage_ncnn_set(NCNN_ARM82 OFF)
+endif()
 findapage_ncnn_set(NCNN_ARM82DOT OFF)
 findapage_ncnn_set(NCNN_ARM82FP16FML OFF)
 findapage_ncnn_set(NCNN_ARM84BF16 OFF)

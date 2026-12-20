@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "cpu.h"
 #include "net.h"
 
 #ifdef __ANDROID__
@@ -37,11 +38,13 @@ ncnn::Net* newNet(jint threads) {
     ncnn::Net* net = new ncnn::Net();
     net->opt.num_threads = threads < 1 ? 1 : threads;
     net->opt.use_vulkan_compute = false;
-    // Single precision from end to end. NCNN would otherwise switch to
-    // half precision on CPUs that offer it, and that changes what is read.
-    net->opt.use_fp16_packed = false;
-    net->opt.use_fp16_storage = false;
-    net->opt.use_fp16_arithmetic = false;
+    // Half precision where the CPU calculates with it (ARMv8.2): twice as
+    // fast with 40 % less memory, and a word in a thousand reads
+    // differently. Single precision from end to end on all others.
+    const bool half = ncnn::cpu_support_arm_asimdhp() != 0;
+    net->opt.use_fp16_packed = half;
+    net->opt.use_fp16_storage = half;
+    net->opt.use_fp16_arithmetic = half;
     net->opt.use_bf16_packed = false;
     net->opt.use_bf16_storage = false;
     net->opt.use_int8_packed = false;

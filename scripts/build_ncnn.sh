@@ -9,8 +9,8 @@
 #   app/src/main/jniLibs/<abi>/libfindapage_ncnn.so   for the phone
 #   app/libs/ncnn.stamp   (hash of native/layers.config, checked by the app's build)
 #
-# All are build outputs and not committed. CPU only, single precision only,
-# no exceptions, no RTTI, 16 KB pages.
+# All are build outputs and not committed. CPU only, no exceptions, no RTTI,
+# 16 KB pages.
 #
 #   ABIS="arm64-v8a x86_64" scripts/build_ncnn.sh   # default: all three
 #
