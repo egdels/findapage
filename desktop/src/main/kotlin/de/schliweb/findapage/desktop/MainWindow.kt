@@ -135,9 +135,10 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
             desk.progress.collect { now ->
                 rescan.isDisable = now != null
                 show(status, now != null)
-                show(bar, now != null && now.total > 0)
-                if (now != null) status.text = if (now.total == 0) Texts.LOOKING else Texts.reading(now.read, now.total)
-                if (now != null && now.total > 0) bar.progress = now.read.toDouble() / now.total
+                show(bar, now != null && (now.total > 0 || now.found != null))
+                if (now != null) status.text = now.found?.let { Texts.looking(it, now.read) } ?: Texts.reading(now.read, now.total)
+                // How much there is to do is not known before all folders are through.
+                if (now != null) bar.progress = if (now.found != null) ProgressBar.INDETERMINATE_PROGRESS else now.read.toDouble() / maxOf(1, now.total)
             }
         }
         scope.launch(Fx) {

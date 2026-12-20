@@ -129,11 +129,17 @@ private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen
         }
         progress?.let {
             Text(
-                if (it.total == 0) stringResource(R.string.looking) else stringResource(R.string.reading, it.read, it.total),
+                when (val found = it.found) {
+                    null -> stringResource(R.string.reading, it.read, it.total)
+                    0 -> stringResource(R.string.looking)
+                    else -> stringResource(if (it.read > 0) R.string.looking_found_read else R.string.looking_found, found, it.read)
+                },
                 Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (it.total > 0) LinearProgressIndicator({ it.read.toFloat() / it.total }, Modifier.fillMaxWidth().padding(top = 4.dp))
+            // How much there is to do is not known before all folders are through.
+            if (it.found != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+            else if (it.total > 0) LinearProgressIndicator({ it.read.toFloat() / it.total }, Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         recognizing?.let {
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -240,6 +246,7 @@ private val silences = listOf(
     Triple(Silence.NO_TEXT, R.string.no_text, R.string.no_text_why),
     Triple(Silence.LOCKED, R.string.locked, R.string.locked_why),
     Triple(Silence.UNREADABLE, R.string.unreadable, R.string.unreadable_why),
+    Triple(Silence.CLOSED, R.string.closed, R.string.closed_why),
     Triple(Silence.PARTLY, R.string.partly, R.string.partly_why),
 )
 

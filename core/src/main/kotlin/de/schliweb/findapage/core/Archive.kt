@@ -6,16 +6,16 @@ package de.schliweb.findapage.core
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -59,7 +59,8 @@ class Archive(
         val away: List<Folder> = emptyList(),
     )
 
-    data class Progress(val read: Int, val total: Int)
+    /** [found]: the PDFs seen so far, null when no folder is looked through any more. */
+    data class Progress(val read: Int, val total: Int, val found: Int? = null)
 
     private val indexFile = File(directory, "documents.json")
     private val _contents = MutableStateFlow(Contents(emptyList(), emptyList(), newFiles(directory.apply { mkdirs() }, 0)))
@@ -212,7 +213,7 @@ class Archive(
     suspend fun scan(inFlight: Int = 4): Summary = scanning.withLock {
         val folders = _contents.value.folders
         if (folders.isEmpty()) return@withLock Summary()
-        _progress.value = Progress(0, 0)
+        _progress.value = Progress(0, 0, 0)
         try {
             scan(folders, inFlight)
         } finally {
@@ -221,90 +222,118 @@ class Archive(
         }
     }
 
+    /** Looks through the folders and reads what is new in them at the same time. */
     private suspend fun scan(folders: List<Folder>, inFlight: Int): Summary {
-        val away = mutableListOf<Folder>()
-        val walks = folders.mapNotNull { folder ->
-            try {
-                source.walk(folder)
-            } catch (_: IOException) {
-                away += folder
-                null
-            }
-        }
-        val walk = Walk(walks.flatMap { it.files }, walks.flatMap { it.unreadable } + away.map { it.path })
         val known = HashMap<String, Document>()
         _contents.value.documents.associateByTo(known) { it.path }
-
-        // What was not seen is gone, unless the walk could not look there.
-        val seen = walk.files.mapTo(HashSet()) { it.path }
-        val gone = known.keys.filter { path -> path !in seen && walk.unreadable.none { Paths.isUnder(path, it) } }
-        gone.forEach(known::remove)
-        // The same file, reached through another folder than before.
+        val seen = HashSet<String>()
+        val waiting = ReadingQueue()
+        // Guards all that follows, and [known] and [seen].
+        val results = Mutex()
         var moved = false
-        for (file in walk.files) known[file.path]?.let {
-            if (it.uri != file.uri) {
-                known[file.path] = it.copy(uri = file.uri)
-                moved = true
-            }
-        }
-        if (gone.isNotEmpty() || moved) publish(folders, known)
-
-        val toRead = walk.files.filter { file ->
-            val document = known[file.path]
-            outdated && document?.recognized == null || document == null || document.fileSize != file.fileSize || document.modified != file.modified
-        }
-        // The newest first: they are what is looked for most.
-        val newestFirst = toRead.sortedByDescending { it.modified }
+        var looking = true
+        var total = 0
+        var done = 0
         var added = 0
         var updated = 0
         var failed = 0
+        var removed = 0
+        var still = 0
         var lastPublish = clock()
         var lastSave = lastPublish
-        _progress.value = Progress(0, toRead.size)
-        coroutineScope {
-            val permits = Semaphore(maxOf(1, inFlight))
-            // The system's PDF reader takes a multiple of a large file's size.
-            val large = Mutex()
-            val results = Mutex()
-            var done = 0
-            newestFirst.map { file ->
-                async {
-                    val document = if (file.fileSize >= LARGE_BYTES) large.withLock { permits.withPermit { read(file) } } else permits.withPermit { read(file) }
-                    results.withLock {
-                        done++
-                        val before = known[file.path]
-                        when {
-                            // No space is left for its text, or it failed.
-                            document == null -> failed++
-                            // A file damaged by a sync that is still running
-                            // must not cost the text that was there.
-                            before?.state == State.SEARCHABLE && document.state == State.UNREADABLE -> failed++
-                            else -> {
-                                known[file.path] = document
-                                unsaved = true
-                                if (before == null) added++ else updated++
-                            }
+
+        fun tell() {
+            _progress.value = Progress(done, total, seen.size.takeIf { looking })
+        }
+
+        suspend fun found(files: List<ScannedFile>) = results.withLock {
+            for (file in files) {
+                if (!seen.add(file.path)) continue
+                var document = known[file.path]
+                // The same file, reached through another folder than before.
+                if (document != null && document.uri != file.uri) {
+                    document = document.copy(uri = file.uri)
+                    known[file.path] = document
+                    moved = true
+                }
+                if (outdated && document?.recognized == null || document == null || document.state == State.CLOSED || document.fileSize != file.fileSize || document.modified != file.modified) {
+                    total++
+                    waiting.add(file)
+                }
+            }
+            tell()
+        }
+
+        suspend fun take(file: ScannedFile, document: Document?) = results.withLock {
+            done++
+            val before = known[file.path]
+            when {
+                // No space is left for its text, or it failed.
+                document == null -> failed++
+                // A file damaged by a sync that is still running
+                // must not cost the text that was there.
+                before?.state == State.SEARCHABLE && (document.state == State.UNREADABLE || document.state == State.CLOSED) -> failed++
+                document.state == State.CLOSED && before?.copy(place = document.place) == document -> still++
+                else -> {
+                    known[file.path] = document
+                    unsaved = true
+                    if (before == null) added++ else updated++
+                }
+            }
+            val now = clock()
+            if (now - lastPublish >= PUBLISH_EVERY_MS) {
+                publish(folders, known)
+                lastPublish = now
+            }
+            if (now - lastSave >= SAVE_EVERY_MS) {
+                save()
+                lastSave = clock()
+            }
+            tell()
+        }
+
+        val away = coroutineScope {
+            repeat(maxOf(1, inFlight)) {
+                launch {
+                    while (true) {
+                        val file = waiting.next() ?: break
+                        try {
+                            take(file, read(file))
+                        } finally {
+                            waiting.done(file)
                         }
-                        val now = clock()
-                        if (now - lastPublish >= PUBLISH_EVERY_MS) {
-                            publish(folders, known)
-                            lastPublish = now
-                        }
-                        if (now - lastSave >= SAVE_EVERY_MS) {
-                            save()
-                            lastSave = clock()
-                        }
-                        _progress.value = Progress(done, toRead.size)
                     }
                 }
-            }.forEach { it.await() }
+            }
+            val walks = folders.map { folder ->
+                async {
+                    try {
+                        source.walk(folder, ::found).also { found(it.files) }
+                    } catch (_: IOException) {
+                        null
+                    }
+                }
+            }.awaitAll()
+            val away = folders.filterIndexed { i, _ -> walks[i] == null }
+            val unreadable = walks.flatMap { it?.unreadable.orEmpty() } + away.map { it.path }
+            results.withLock {
+                // What was not seen is gone, unless the walk could not look there.
+                val gone = known.keys.filter { path -> path !in seen && unreadable.none { Paths.isUnder(path, it) } }
+                gone.forEach(known::remove)
+                removed = gone.size
+                if (gone.isNotEmpty() || moved) publish(folders, known)
+                looking = false
+                tell()
+            }
+            waiting.close()
+            away
         }
-        if (toRead.isNotEmpty()) publish(folders, known)
+        if (total > 0) publish(folders, known)
         if (outdated && failed == 0 && away.isEmpty()) {
             outdated = false
             unsaved = true
         }
-        return Summary(added, updated, gone.size, walk.files.size - toRead.size, failed, away)
+        return Summary(added, updated, removed, seen.size - total + still, failed, away)
     }
 
     private suspend fun read(file: ScannedFile): Document? = try {
@@ -458,7 +487,6 @@ class Archive(
         const val SAVE_EVERY_MS = 15_000L
         const val KEEP_EVERY_PAGES = 10
         const val ATTEMPTS = 3
-        const val LARGE_BYTES = 24L shl 20
         const val WASTE_ALLOWED = 1L shl 20
     }
 }

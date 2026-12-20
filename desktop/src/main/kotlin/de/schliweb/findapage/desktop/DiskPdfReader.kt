@@ -12,6 +12,10 @@ import de.schliweb.findapage.core.cleanPageText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedDeque
 
@@ -21,15 +25,20 @@ class DiskPdfReader : PdfReader, AutoCloseable {
 
     override suspend fun read(file: ScannedFile): PdfText = withContext(Dispatchers.IO) {
         if (file.fileSize == 0L || file.fileSize > MAX_BYTES) return@withContext PdfText(State.UNREADABLE)
+        val path = Path.of(file.path)
         val process = idle.pollFirst() ?: PdfProcess()
         try {
-            val raw = process.text(Path.of(file.path), MAX_PAGES, MAX_CHARACTERS)
+            val raw = process.text(path, MAX_PAGES, MAX_CHARACTERS)
             val pages = raw.map { ensureActive(); cleanPageText(it) }
             PdfText(if (pages.all(String::isEmpty)) State.NO_TEXT else State.SEARCHABLE, pages)
         } catch (_: Locked) {
             PdfText(State.LOCKED)
         } catch (_: Damaged) {
             PdfText(State.UNREADABLE)
+        } catch (e: FileSystemException) {
+            // With the share gone nothing is known about the file.
+            if (e !is NoSuchFileException && e !is AccessDeniedException || !Files.isDirectory(path.parent)) throw e
+            PdfText(State.CLOSED)
         } finally {
             if (process.alive) idle.addFirst(process) else process.close()
         }

@@ -3,6 +3,7 @@
 
 package de.schliweb.findapage.core
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +26,7 @@ class ArchiveTest {
     private var answer: (ScannedFile) -> PdfText = { PdfText(State.SEARCHABLE, listOf("text of ${it.path}")) }
 
     private val source = object : FileSource {
-        override suspend fun walk(folder: Folder): Walk =
+        override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit): Walk =
             if (gone) throw IOException("no access")
             else Walk(files.filter { Paths.isUnder(it.path, folder.path) }, unreadable)
     }
@@ -49,6 +50,54 @@ class ArchiveTest {
         assertEquals(Archive.Summary(added = 1, updated = 1, removed = 1, unchanged = 1), archive.scan())
         assertEquals(setOf("briefe/b.pdf", "briefe/d.pdf"), read.toSet())
         assertNull(archive.progress.value)
+    }
+
+    @Test
+    fun aFileThatDoesNotOpenIsShownAndTriedWithEveryScan() = runTest {
+        files = mutableListOf(file("a.pdf"), file("b.pdf"))
+        answer = { if ("b.pdf" in it.path) PdfText(State.CLOSED) else PdfText(State.SEARCHABLE, listOf("text")) }
+        val archive = archive().apply { load(); add(folder) }
+        assertEquals(Archive.Summary(added = 2), archive.scan())
+        assertEquals(listOf(null, Silence.CLOSED), archive.contents.value.documents.map { it.silence })
+        read.clear()
+        assertEquals(Archive.Summary(unchanged = 2), archive.scan())
+        assertEquals(listOf("briefe/b.pdf"), read)
+        answer = { PdfText(State.SEARCHABLE, listOf("text")) }
+        assertEquals(Archive.Summary(updated = 1, unchanged = 1), archive.scan())
+        // What was read once is not given up for it.
+        files = mutableListOf(file("a.pdf", modified = 2), file("b.pdf"))
+        answer = { PdfText(State.CLOSED) }
+        assertEquals(1, archive.scan().failed)
+        assertEquals(listOf(State.SEARCHABLE, State.SEARCHABLE), archive.contents.value.documents.map { it.state })
+    }
+
+    @Test
+    fun readsWhileItStillLooks() = runTest {
+        val first = CompletableDeferred<Unit>()
+        val slow = object : FileSource {
+            override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit): Walk {
+                found(listOf(file("a.pdf")))
+                // Goes on only after the first was read.
+                first.await()
+                found(listOf(file("b.pdf"), file("a.pdf")))
+                return Walk(listOf(file("a.pdf"), file("b.pdf")))
+            }
+        }
+        val archive = Archive(temporary.root, slow, { file -> first.complete(Unit); answer(file) }).apply { load(); add(folder) }
+        assertEquals(Archive.Summary(added = 2), archive.scan())
+    }
+
+    @Test
+    fun whatWasReadBeforeAFolderWentAwayStays() = runTest {
+        val broken = object : FileSource {
+            override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit): Walk {
+                found(listOf(file("a.pdf")))
+                throw IOException("the connection broke")
+            }
+        }
+        val archive = Archive(temporary.root, broken, reader).apply { load(); add(folder) }
+        assertEquals(Archive.Summary(added = 1, away = listOf(folder)), archive.scan())
+        assertEquals(1, archive.contents.value.documents.size)
     }
 
     @Test
@@ -187,7 +236,7 @@ class ArchiveTest {
     fun oneFolderAwayDoesNotStopTheOther() = runTest {
         files = mutableListOf(file("a.pdf"), ScannedFile("uri:b", "other/b.pdf", 1, 1))
         val halfAway = object : FileSource {
-            override suspend fun walk(folder: Folder) = if (folder == other) throw IOException() else source.walk(folder)
+            override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit) = if (folder == other) throw IOException() else source.walk(folder)
         }
         Archive(temporary.root, source, reader).apply { load(); add(folder); add(other); scan() }
         files[0] = file("a.pdf", modified = 2)

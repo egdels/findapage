@@ -18,6 +18,10 @@ enum class State {
 
     /** Not a PDF, or one that is damaged or above the limits. */
     UNREADABLE,
+
+    /** Listed in its folder, but the system does not open it: no right to,
+     *  or a name it cannot pass on to the server. Tried with every scan. */
+    CLOSED,
 }
 
 /** One PDF. Its text is in the [TextFiles], at [place]. */
@@ -43,7 +47,7 @@ data class Document(
 }
 
 /** Why a document, or a part of it, cannot be searched. */
-enum class Silence { WAITING, NO_TEXT, LOCKED, UNREADABLE, PARTLY }
+enum class Silence { WAITING, NO_TEXT, LOCKED, UNREADABLE, CLOSED, PARTLY }
 
 val Document.silence: Silence?
     get() = when (state) {
@@ -51,6 +55,7 @@ val Document.silence: Silence?
         State.NO_TEXT -> if (waitsForRecognition) Silence.WAITING else Silence.NO_TEXT
         State.LOCKED -> Silence.LOCKED
         State.UNREADABLE -> Silence.UNREADABLE
+        State.CLOSED -> Silence.CLOSED
     }
 
 /** What a [PdfReader] found in a file. */

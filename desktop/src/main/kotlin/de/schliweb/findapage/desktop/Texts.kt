@@ -32,6 +32,7 @@ object Texts {
 
     fun remove(name: String) = "Remove “$name”?"
     const val REMOVE_WHAT = "FindAPage forgets the text of these documents. The PDFs themselves stay where they are."
+    fun looking(found: Int, read: Int) = if (found == 0) LOOKING else "Looking for PDFs: %,d found".format(found) + if (read > 0) ", %,d read".format(read) else ""
     fun reading(done: Int, all: Int) = "Reading $done of $all"
     fun recognizing(done: Int, all: Int) = "Recognizing text: %,d of %,d pages".format(done, all)
     fun away(names: String) = "“$names” cannot be reached. What was read before can still be searched."
@@ -48,6 +49,7 @@ object Texts {
         Silence.NO_TEXT -> "No text in it"
         Silence.LOCKED -> "Needs a password"
         Silence.UNREADABLE -> "Cannot be read"
+        Silence.CLOSED -> "Cannot be opened"
         Silence.PARTLY -> "Some pages without text"
     }
 
@@ -56,6 +58,7 @@ object Texts {
         Silence.NO_TEXT -> "Nothing that can be read was found on the pages"
         Silence.LOCKED -> "FindAPage does not ask for passwords"
         Silence.UNREADABLE -> "Damaged, too large or not a PDF. Tried again when the file changes"
+        Silence.CLOSED -> "The computer lists these files but does not open them. They may belong to someone else, or a share writes the umlauts in their names in another way. Tried again with every scan"
         Silence.PARTLY -> "Searchable except for pages that are only pictures. They are read while the computer is plugged in"
     }
 }

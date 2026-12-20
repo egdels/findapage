@@ -41,6 +41,11 @@ class PdfProcessTest {
     fun whatIsNoPdfIsUnreadableAndTheReaderGoesOn() = runBlocking {
         DiskPdfReader().use { reader ->
             assertEquals(State.UNREADABLE, reader.read(scanned(Files.write(path("no.pdf"), ByteArray(5000) { 7 }))).state)
+            val closed = scanned(Files.write(path("closed.pdf"), ByteArray(5000) { 7 }))
+            java.io.File(closed.path).setReadable(false)
+            assertEquals(State.CLOSED, reader.read(closed).state)
+            assertEquals(State.CLOSED, reader.read(closed.copy(path = closed.path + " not there.pdf")).state)
+            assertThrows(java.nio.file.NoSuchFileException::class.java) { runBlocking { reader.read(closed.copy(path = closed.path + " away/a.pdf")) } }
             assertEquals(State.UNREADABLE, reader.read(scanned(Files.write(path("empty.pdf"), ByteArray(0)))).state)
             assertEquals(State.NO_TEXT, reader.read(scanned(Pdfs.write(path("blank.pdf"), emptyList()))).state)
             assertEquals(State.SEARCHABLE, reader.read(scanned(Pdfs.write(path("a.pdf"), letter))).state)

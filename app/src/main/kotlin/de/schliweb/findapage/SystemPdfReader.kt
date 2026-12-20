@@ -30,9 +30,14 @@ class SystemPdfReader(private val context: Context) : PdfReader {
         val start = System.nanoTime()
         val descriptor = try {
             context.contentResolver.openFileDescriptor(Uri.parse(file.uri), "r")
+        } catch (_: FileNotFoundException) {
+            // Listed, but not to be had; the next scan tries again.
+            return@withContext PdfText(State.CLOSED)
+        } catch (_: SecurityException) {
+            return@withContext PdfText(State.CLOSED)
         } catch (e: RuntimeException) {
             throw IOException("no access", e)
-        } ?: throw FileNotFoundException()
+        } ?: return@withContext PdfText(State.CLOSED)
         descriptor.use {
             if (it.statSize > MAX_BYTES) return@withContext PdfText(State.UNREADABLE)
             val opened = System.nanoTime()

@@ -30,10 +30,10 @@ import java.util.Collections
  * asks once per attribute and file. Taken over from Crate.
  */
 class SafFileSource(private val context: Context) : FileSource {
-    override suspend fun walk(folder: Folder): Walk = withContext(Dispatchers.IO) {
+    override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit): Walk = withContext(Dispatchers.IO) {
         val tree = Uri.parse(folder.uri)
         val unreadable = Collections.synchronizedList(mutableListOf<String>())
-        val files = list(tree, DocumentsContract.getTreeDocumentId(tree), folder.path, Semaphore(QUERIES_IN_FLIGHT), unreadable)
+        val files = list(tree, DocumentsContract.getTreeDocumentId(tree), folder.path, Semaphore(QUERIES_IN_FLIGHT), unreadable, found)
         Walk(files.sortedBy { it.path }, unreadable.toList())
     }
 
@@ -43,6 +43,7 @@ class SafFileSource(private val context: Context) : FileSource {
         path: String,
         permits: Semaphore,
         unreadable: MutableList<String>,
+        found: suspend (List<ScannedFile>) -> Unit,
     ): List<ScannedFile> = coroutineScope {
         val files = mutableListOf<ScannedFile>()
         val subfolders = mutableListOf<Pair<String, String>>()
@@ -69,10 +70,11 @@ class SafFileSource(private val context: Context) : FileSource {
                 }
             }
         }
+        if (files.isNotEmpty()) found(files.toList())
         val nested = subfolders.map { (id, subPath) ->
             async {
                 try {
-                    list(tree, id, subPath, permits, unreadable)
+                    list(tree, id, subPath, permits, unreadable, found)
                 } catch (_: IOException) {
                     unreadable.add(subPath)
                     emptyList()

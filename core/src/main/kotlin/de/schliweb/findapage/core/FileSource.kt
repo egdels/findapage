@@ -23,15 +23,16 @@ data class Walk(val files: List<ScannedFile>, val unreadable: List<String> = emp
 /** Lists the PDFs of a folder with its subfolders, sorted by path, hidden
  *  ones left out. Reads nothing in them. */
 interface FileSource {
-    /** Throws an IOException when [folder] itself cannot be listed. */
-    suspend fun walk(folder: Folder): Walk
+    /** Throws an IOException when [folder] itself cannot be listed. May tell
+     *  [found] what it comes across on the way, from several threads at once. */
+    suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit = {}): Walk
 }
 
 fun isPdfName(name: String): Boolean = !name.startsWith(".") && Paths.extension(name) == "pdf"
 
 /** Plain files, for the tests. */
 class LocalFileSource : FileSource {
-    override suspend fun walk(folder: Folder): Walk {
+    override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit): Walk {
         val root = File(folder.path)
         if (!root.isDirectory) throw FileNotFoundException(folder.path)
         val unreadable = mutableListOf<String>()

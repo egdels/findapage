@@ -28,7 +28,7 @@ class RecognitionTest {
     private var files = listOf(ScannedFile("uri:a", "briefe/a.pdf", 10, 1))
     private var pageCount = 2
     private val source = object : FileSource {
-        override suspend fun walk(folder: Folder) = Walk(files, emptyList())
+        override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit) = Walk(files, emptyList())
     }
     private var layer: List<String>? = null
     private val reader = PdfReader { PdfText(if (layer == null) State.NO_TEXT else State.SEARCHABLE, layer ?: List(pageCount) { "" }) }

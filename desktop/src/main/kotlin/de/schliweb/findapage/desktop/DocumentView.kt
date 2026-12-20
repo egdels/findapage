@@ -6,6 +6,8 @@ package de.schliweb.findapage.desktop
 import de.schliweb.findapage.core.Document
 import de.schliweb.findapage.core.SearchIndex
 import de.schliweb.findapage.core.SearchQuery
+import de.schliweb.findapage.core.State
+import de.schliweb.findapage.core.Silence
 import de.schliweb.findapage.core.TextFiles
 import javafx.application.Platform
 import javafx.geometry.Pos
@@ -100,7 +102,7 @@ class DocumentView(private val scope: CoroutineScope, private val openElsewhere:
             } catch (_: NoReader) {
                 fail(Texts.CANNOT_OPEN)
             } catch (_: IOException) {
-                fail(Texts.AWAY_PAGE)
+                fail(if (document.state == State.CLOSED) Texts.why(Silence.CLOSED) else Texts.AWAY_PAGE)
             }
         }
     }

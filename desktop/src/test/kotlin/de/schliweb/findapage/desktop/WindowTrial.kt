@@ -87,6 +87,7 @@ class WindowTrial {
         }
         for (i in 1..3) Pdfs.write(share.resolve("Scan $i.pdf"), emptyList())
         Files.writeString(share.resolve("Kaputt.pdf"), "x")
+        for (i in 1..2) Files.writeString(share.resolve("Fremd $i.pdf"), "x").toFile().setReadable(false)
         val letter = listOf("Stadt Musterhausen", "", "Garantieschein für die Waschmaschine", "Bitte bewahren Sie ihn auf.", "Mit freundlichen Grüßen")
         for (i in 1..2) Scans.write(share.resolve("Foto $i.pdf"), listOf(letter, letter), turn = 90 * i)
         System.setProperty("findapage.battery", "true")
@@ -98,7 +99,7 @@ class WindowTrial {
             waitFor("Choose folder")
             picture("welcome")
             desk.add(share)
-            waitFor("11 documents")
+            waitFor("13 documents")
             waitFor("Read now")
             picture("folders")
             fx { (nodes(scene.root).first { it is Labeled && it.text == "Read now" } as javafx.scene.control.Button).fire() }
