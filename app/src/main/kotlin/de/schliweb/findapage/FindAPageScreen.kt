@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.schliweb.findapage.core.Document
 import de.schliweb.findapage.core.Excerpt
+import de.schliweb.findapage.core.SearchQuery
 import de.schliweb.findapage.core.State
 import java.util.Date
 
@@ -60,8 +63,8 @@ fun FindAPageScreen(model: SearchViewModel) {
                 contents.folder == null -> Welcome { pick.launch(null) }
                 open != null -> {
                     BackHandler { openPath = null }
-                    val text by model.text.collectAsStateWithLifecycle()
-                    PageScreen(open, openPage, text, onPage = { openPage = it }, onBack = { openPath = null })
+                    val results by model.results.collectAsStateWithLifecycle()
+                    PageScreen(open, openPage, results?.query ?: SearchQuery(""), onPage = { openPage = it }, onBack = { openPath = null })
                 }
                 else -> SearchScreen(model, onChangeFolder = { pick.launch(null) }) { document, page ->
                     openPath = document.path
@@ -114,10 +117,16 @@ private fun SearchScreen(model: SearchViewModel, onChangeFolder: () -> Unit, onO
         return
     }
     Text(
-        if (found.count == 0) stringResource(R.string.no_hits) else pluralStringResource(R.plurals.documents, found.count, found.count),
+        when {
+            found.count == 0 -> stringResource(R.string.no_hits)
+            found.exactCount == 0 -> stringResource(R.string.only_similar)
+            else -> pluralStringResource(R.plurals.documents, found.exactCount, found.exactCount) +
+                if (found.count > found.exactCount) stringResource(R.string.and_similar, found.count - found.exactCount) else ""
+        },
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelLarge,
     )
+    Offers(found, model::choose)
     LazyColumn(Modifier.fillMaxSize()) {
         items(found.rows, key = { it.hit.document.path }) { row ->
             val document = row.hit.document
@@ -135,6 +144,25 @@ private fun SearchScreen(model: SearchViewModel, onChangeFolder: () -> Unit, onO
         }
     }
 }
+
+/** Words like those of the search, as the documents write them; a tap
+ *  lets one count or takes it out again. */
+@Composable
+private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.Choice) -> Unit) {
+    if (results.choices.isEmpty()) return
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
+        Text(
+            stringResource(R.string.similar),
+            Modifier.align(androidx.compose.ui.Alignment.CenterVertically),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        for (choice in results.choices.take(MAX_CHIPS)) {
+            FilterChip(choice.chosen, { onChoose(choice) }, { Text("${choice.offer.shown} ${choice.offer.documents}") })
+        }
+    }
+}
+
+private const val MAX_CHIPS = 8
 
 /** Shown while the search field is empty: the folder, and what in it cannot be searched. */
 @Composable

@@ -49,7 +49,7 @@ private sealed interface Shown {
 
 /** One page of a document with the words of the search marked. */
 @Composable
-fun PageScreen(document: Document, index: Int, search: String, onPage: (Int) -> Unit, onBack: () -> Unit) {
+fun PageScreen(document: Document, index: Int, search: SearchQuery, onPage: (Int) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val shown by produceState<Shown?>(null, document.uri, index, search) {
         value = withContext(Dispatchers.IO) { render(context, document, index, search) }
@@ -88,7 +88,7 @@ fun PageScreen(document: Document, index: Int, search: String, onPage: (Int) -> 
     }
 }
 
-private fun render(context: Context, document: Document, index: Int, search: String): Shown = try {
+private fun render(context: Context, document: Document, index: Int, search: SearchQuery): Shown = try {
     context.contentResolver.openFileDescriptor(Uri.parse(document.uri), "r")!!.use { descriptor ->
         PdfRenderer(descriptor).use { pdf ->
             pdf.openPage(index).use { page ->
@@ -122,9 +122,9 @@ private fun tall(bounds: RectF, letters: Int): RectF {
 
 /** The words as this page writes them: the system's search knows nothing
  *  of "strasse" for "Straße". */
-private fun spellings(page: String, search: String): Set<String> {
+private fun spellings(page: String, search: SearchQuery): Set<String> {
     val text = FoldedText(page)
-    return SearchQuery(search).words.flatMapTo(LinkedHashSet()) { word ->
+    return search.words.flatMapTo(LinkedHashSet()) { word ->
         buildList {
             var at = text.folded.indexOf(word)
             while (at >= 0) {

@@ -19,3 +19,15 @@ kotlin {
 }
 
 application { mainClass = "de.schliweb.findapage.samples.MainKt" }
+
+dependencies { implementation(project(":core")) }
+
+// swift samples/pdftext.swift FOLDER | samples/build/install/samples/bin/measure
+tasks.register<CreateStartScripts>("measureScripts") {
+    applicationName = "measure"
+    mainClass = "de.schliweb.findapage.samples.MeasureKt"
+    classpath = tasks.startScripts.get().classpath
+    outputDir = layout.buildDirectory.dir("measureScripts").get().asFile
+}
+
+distributions.main { contents { from(tasks.named("measureScripts")) { into("bin") } } }

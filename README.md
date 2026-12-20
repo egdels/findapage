@@ -9,6 +9,9 @@ the device.
 - Finds parts of words: "rechnung" also finds "Stromrechnung". Capitals,
   accents and "ß"/"ss" make no difference, and words cut at the end of a
   line are put together.
+- Finds what is spelt another way: "Meier" offers "Maier" and "Meyer",
+  "fersicherung" leads to "Versicherung". Exact hits come first, and words
+  in quotes are searched for only as they stand.
 - Reads only new and changed files after the first time, and can be
   searched while it still reads.
 - Has no network permission and no storage permission. It sees the one
