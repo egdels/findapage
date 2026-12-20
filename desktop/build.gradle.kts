@@ -270,6 +270,7 @@ if (isWindows) {
 } else if (!isMac) {
     tasks.register<Tar>("portable") {
         from(appImage)
+        from("packaging/portable") { into("FindAPage") }
         // Else the programs inside cannot be started.
         useFileSystemPermissions()
         compression = Compression.GZIP
