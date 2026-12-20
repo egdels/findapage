@@ -35,17 +35,15 @@ class Letters(val text: String, val boxes: FloatArray)
 /**
  * The app's end of one [PdfWorker]. PDFs come from anywhere, and a library
  * in C++ reads them: so it does that in a process that is shut in as far as
- * the system allows (macOS and Linux: no network, no writing, no look
- * into the folders of the user), and is ended when it takes too long.
+ * the system allows (no network, no writing, no look into the folders
+ * of the user), and is ended when it takes too long.
  *
  * An IOException means that the file could not be read now. One thread at a
  * time, and after [Damaged] or an IOException look at [alive].
  */
 class PdfProcess : AutoCloseable {
     private val process: Process = try {
-        ProcessBuilder(command())
-            // The folder it starts in has to be one it may look into.
-            .directory(File(System.getProperty("java.home"))).redirectError(ProcessBuilder.Redirect.DISCARD).also { it.environment().clear() }.start()
+        start(command())
     } catch (e: IOException) {
         throw NoReader(e)
     }
@@ -262,10 +260,50 @@ class PdfProcess : AutoCloseable {
     override fun close() {
         guard.cancel(false)
         process.destroyForcibly()
+        (process as? AutoCloseable)?.close()
         shut()
     }
 
     companion object {
+        private val windows = File.separatorChar == '\\'
+
+        /** The folder it starts in has to be one it may look into. */
+        internal fun start(command: List<String>): Process {
+            val home = System.getProperty("java.home")
+            if (windows && shutIn) return WindowsSandbox.start(command, home)
+            return plain(command, home)
+        }
+
+        private fun plain(command: List<String>, home: String) =
+            ProcessBuilder(command).directory(File(home)).redirectError(ProcessBuilder.Redirect.DISCARD).also { it.environment().clear() }.start()
+
+        /** Windows only: whether the process starts in its container, tried once. */
+        internal val shutIn: Boolean by lazy {
+            val command = command()
+            try {
+                val works = greets(command) || run {
+                    WindowsSandbox.allow(readable(command.last()))
+                    greets(command)
+                }
+                Desk.trace("the PDF process is ${if (works) "" else "not "}shut in")
+                works
+            } catch (e: IOException) {
+                Desk.trace("the PDF process is not shut in: ${e.message}")
+                false
+            }
+        }
+
+        private fun greets(command: List<String>): Boolean {
+            val process = WindowsSandbox.start(command, System.getProperty("java.home"))
+            val late = guards.schedule({ process.destroyForcibly() }, 30, TimeUnit.SECONDS)
+            return try {
+                process.inputStream.read() == Say.HELLO
+            } finally {
+                late.cancel(false)
+                (process as AutoCloseable).close()
+            }
+        }
+
         val WHOLE = floatArrayOf(0f, 0f, 1f, 1f)
         const val HIGHEST = 12_000
         private const val MOST_BYTES = 400L shl 20

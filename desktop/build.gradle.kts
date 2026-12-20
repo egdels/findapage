@@ -127,6 +127,8 @@ class ModulePath(@get:Classpath val jars: FileCollection) : CommandLineArgumentP
 tasks.test {
     useJUnit()
     dependsOn(fetchPdfium, checkNcnn)
+    // Built by the script, unseen by Gradle.
+    inputs.files(ncnnFolder.file(ncnnName))
     systemProperties(properties)
     // -Ptrial=FOLDER walks through the window, unseen, and puts pictures there.
     providers.gradleProperty("trial").orNull?.let {

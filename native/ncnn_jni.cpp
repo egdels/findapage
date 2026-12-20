@@ -19,6 +19,9 @@
 #ifdef __ANDROID__
 #include <android/asset_manager_jni.h>
 #endif
+#ifdef _WIN32
+#include <stdio.h>
+#endif
 
 namespace {
 
@@ -56,6 +59,32 @@ ncnn::Net* newNet(jint threads) {
     return net;
 }
 
+#ifdef _WIN32
+// A path in UTF-8 means nothing to fopen there.
+FILE* openFile(JNIEnv* env, jstring path) {
+    if (!path) return nullptr;
+    const jsize length = env->GetStringLength(path);
+    std::vector<jchar> wide(length + 1, 0);
+    env->GetStringRegion(path, 0, length, wide.data());
+    return _wfopen(reinterpret_cast<const wchar_t*>(wide.data()), L"rb");
+}
+
+bool loadFiles(JNIEnv* env, ncnn::Net* net, jstring paramPath, jstring binPath) {
+    FILE* param = openFile(env, paramPath);
+    FILE* bin = openFile(env, binPath);
+    const bool loaded = param && bin && net->load_param(param) == 0 && net->load_model(bin) == 0;
+    if (param) fclose(param);
+    if (bin) fclose(bin);
+    return loaded;
+}
+#else
+bool loadFiles(JNIEnv* env, ncnn::Net* net, jstring paramPath, jstring binPath) {
+    ScopedUtf param(env, paramPath);
+    ScopedUtf bin(env, binPath);
+    return param.chars && bin.chars && net->load_param(param.chars) == 0 && net->load_model(bin.chars) == 0;
+}
+#endif
+
 void throwIllegalState(JNIEnv* env, const std::string& message) {
     jclass cls = env->FindClass("java/lang/IllegalStateException");
     if (cls) env->ThrowNew(cls, message.c_str());
@@ -91,11 +120,8 @@ JNIEXPORT jlong JNICALL Java_de_schliweb_findapage_core_ocr_NcnnNet_nativeLoadAs
 
 JNIEXPORT jlong JNICALL Java_de_schliweb_findapage_core_ocr_NcnnNet_nativeLoadFiles(
         JNIEnv* env, jclass, jstring paramPath, jstring binPath, jint threads) {
-    ScopedUtf param(env, paramPath);
-    ScopedUtf bin(env, binPath);
-    if (!param.chars || !bin.chars) return 0;
     ncnn::Net* net = newNet(threads);
-    if (net->load_param(param.chars) != 0 || net->load_model(bin.chars) != 0) {
+    if (!loadFiles(env, net, paramPath, binPath)) {
         delete net;
         return 0;
     }
@@ -117,7 +143,7 @@ JNIEXPORT jobjectArray JNICALL Java_de_schliweb_findapage_core_ocr_NcnnNet_nativ
     const jsize outputCount = env->GetArrayLength(outputNames);
     const size_t plane = static_cast<size_t>(height) * static_cast<size_t>(width);
 
-    ncnn::Mat in(width, height, channels);
+    ncnn::Mat in(static_cast<int>(width), static_cast<int>(height), static_cast<int>(channels));
     if (in.empty()) {
         throwIllegalState(env, "out of memory for the network input");
         return nullptr;

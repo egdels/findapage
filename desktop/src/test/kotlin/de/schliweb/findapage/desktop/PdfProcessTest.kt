@@ -12,11 +12,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
@@ -137,14 +138,15 @@ class PdfProcessTest {
 
     @Test
     fun theProcessIsShutIn() {
-        assumeTrue("not on Windows yet", File.separatorChar == '/')
         val secret = Files.createTempFile(Path.of(System.getProperty("user.home")), ".findapage-test", ".txt")
         try {
             Files.writeString(secret, "x")
             val command = PdfProcess.command().toMutableList()
             val main = command.indexOf("de.schliweb.findapage.desktop.PdfWorkerKt")
             command[main] = "de.schliweb.findapage.desktop.ProbeKt"
-            val said = ProcessBuilder(command + listOf(secret.toString(), path("a").toString())).directory(File(System.getProperty("java.home"))).start().inputStream.bufferedReader().readText()
+            val said = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                PdfProcess.start(command + listOf(secret.toString(), path("a").toString(), server.localPort.toString())).inputStream.bufferedReader().readText()
+            }
             assertEquals("read no, write no, net no, delete no, run no", said.trim())
         } finally {
             Files.delete(secret)
@@ -160,5 +162,12 @@ class PdfProcessTest {
         assertFalse(process.alive)
         process.close()
         assertEquals(State.SEARCHABLE, DiskPdfReader().use { it.read(scanned(file)) }.state)
+    }
+
+    @Test
+    fun argumentsForWindowsAreQuoted() {
+        assertEquals("a", quoted("a"))
+        assertEquals("\"C:\\a b\\\\\"", quoted("C:\\a b\\"))
+        assertEquals("\"a\\\"b\"", quoted("a\"b"))
     }
 }

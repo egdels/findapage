@@ -7,7 +7,7 @@
 # bridge native/ncnn_jni.cpp):
 #
 #   app/src/main/jniLibs/<abi>/libfindapage_ncnn.so   for the phone
-#   desktop/native/<system>/libfindapage_ncnn.{dylib,so} and ncnn.stamp, for this computer
+#   desktop/native/<system>/libfindapage_ncnn.{dylib,so,dll} and ncnn.stamp, for this computer
 #   app/libs/ncnn.stamp   (hash of native/layers.config, checked by the app's build)
 #
 # All are build outputs and not committed. CPU only, no exceptions, no RTTI,
@@ -15,6 +15,7 @@
 #
 #   ABIS="arm64-v8a x86_64" scripts/build_ncnn.sh   # default: all three
 #   scripts/build_ncnn.sh desktop                   # for this computer, needs JAVA_HOME
+#   scripts/build_ncnn.sh windows                   # for Windows, on a Mac or Linux, needs JAVA_HOME and LLVM_MINGW
 #
 # Needs cmake and make, and for the phone the NDK (ANDROID_NDK_HOME, else
 # the one app/build.gradle.kts would use: the newest under
@@ -53,6 +54,7 @@ rm -rf "$src"
 mkdir -p "$src/ncnn" "$src/native"
 for entry in CMakeLists.txt cmake src; do cp -R "$ncnn_src/$entry" "$src/ncnn/"; done
 cp "$repo"/native/CMakeLists.txt "$repo"/native/ncnn_config.cmake "$repo"/native/layers.config "$repo"/native/ncnn_jni.cpp "$src/native/"
+cp -R "$repo/native/windows" "$src/native/"
 
 build() { # <name> <cmake arguments...>
   local name="$1"; shift
@@ -72,6 +74,22 @@ stamp() { # <file>
   grep -v '^[[:space:]]*#' "$repo/native/layers.config" | sed 's/[[:space:]]*$//' | grep -v '^$' | tr '\n' ' ' | sha256 >"$1"
   echo "stamp: $(cat "$1")"
 }
+
+if [ "${1:-}" = windows ]; then
+  mingw="${LLVM_MINGW:-}"
+  [ -x "$mingw/bin/x86_64-w64-mingw32-clang++" ] || die "set LLVM_MINGW to an unpacked llvm-mingw with the UCRT (github.com/mstorsjo/llvm-mingw)"
+  system=win-x64
+  flags="-g0 -ffile-prefix-map=$src=. -ffile-prefix-map=$work=."
+  build "$system" -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+    -DCMAKE_C_COMPILER="$mingw/bin/x86_64-w64-mingw32-clang" -DCMAKE_CXX_COMPILER="$mingw/bin/x86_64-w64-mingw32-clang++" \
+    -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+  dest="$repo/desktop/native/$system"
+  mkdir -p "$dest"
+  "$mingw/bin/llvm-strip" --strip-all -o "$dest/findapage_ncnn.dll" "$work/$system/findapage_ncnn.dll"
+  echo "$system: $(wc -c <"$dest/findapage_ncnn.dll" | tr -d ' ') bytes"
+  stamp "$dest/ncnn.stamp"
+  exit 0
+fi
 
 if [ "${1:-}" = desktop ]; then
   case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=x64 ;; esac
