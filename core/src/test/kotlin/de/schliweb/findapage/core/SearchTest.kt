@@ -49,6 +49,16 @@ class SearchTest {
     }
 
     @Test
+    fun everyPageWithAWordIsAHit() = runBlocking {
+        val letter = document("Rechnung.pdf", "nichts", "Rechnung", "", "Garantie", "nichts", "Stromrechnung")
+        val index = SearchIndex(listOf(letter), texts)
+        assertEquals(listOf(1, 3, 5), index.hitPages(letter, SearchQuery("rechnung garantie")))
+        assertEquals(listOf(1, 3, 5), index.hitPages(letter, SearchQuery("rechnung").with("rechnung", setOf("garantie"))))
+        assertEquals(emptyList(), index.hitPages(letter, SearchQuery("pdf")))
+        assertEquals(emptyList(), index.hitPages(letter, SearchQuery("")))
+    }
+
+    @Test
     fun wordsOnOnePageComeFirstThenTheNewest() {
         val apart = document("apart.pdf", "Rechnung", "Garantie", modified = 9)
         val old = document("old.pdf", "Rechnung Garantie", modified = 1)

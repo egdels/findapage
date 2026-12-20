@@ -168,6 +168,14 @@ class SearchIndex(private val documents: List<Document>, private val texts: Text
         return word
     }
 
+    /** The pages of [document] with any of the words, from 0: those that
+     *  have something marked. */
+    suspend fun hitPages(document: Document, query: SearchQuery): List<Int> {
+        if (query.isEmpty) return emptyList()
+        return texts.scan(listOf(document), Patterns(query).words) { _, masks -> (1 until masks.size).filter { masks[it] != 0L } }
+            .single().map { it - 1 }
+    }
+
     /** Null when none of the words is on the page: the name was the hit. */
     fun excerpt(hit: Hit, query: SearchQuery): Excerpt? {
         if (hit.wordsOnPage == 0) return null

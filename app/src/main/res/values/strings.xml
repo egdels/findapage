@@ -28,6 +28,10 @@
     <string name="back">Back</string>
     <string name="previous">Previous</string>
     <string name="next">Next</string>
+    <string name="previous_hit">Previous hit</string>
+    <string name="next_hit">Next hit</string>
+    <string name="hit_of">Hit page %1$d of %2$d</string>
+    <string name="share">Share</string>
     <string name="cannot_open">This document cannot be opened.</string>
     <string name="no_text">No text in it</string>
     <string name="locked">Needs a password</string>
@@ -35,6 +39,10 @@
     <plurals name="documents">
         <item quantity="one">%1$d document</item>
         <item quantity="other">%1$d documents</item>
+    </plurals>
+    <plurals name="hit_pages">
+        <item quantity="one">%1$d page with hits</item>
+        <item quantity="other">%1$d pages with hits</item>
     </plurals>
     <plurals name="not_searchable">
         <item quantity="one">%1$d document is not searchable</item>

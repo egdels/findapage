@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 Christian Kierdorf
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="?android:attr/colorControlNormal">
+    <path android:fillColor="#FFFFFF" android:pathData="M18,16a3,3 0 0,0 -2.02,0.79L8.9,12.7a3,3 0 0,0 0,-1.4l7.05,-4.11a3,3 0 1,0 -0.95,-1.79L7.96,9.5a3,3 0 1,0 0,5l7.1,4.14a3,3 0 1,0 2.94,-2.64z" />
+</vector>
