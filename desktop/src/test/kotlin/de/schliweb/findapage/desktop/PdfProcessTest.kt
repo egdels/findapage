@@ -42,8 +42,8 @@ class PdfProcessTest {
         DiskPdfReader().use { reader ->
             assertEquals(State.UNREADABLE, reader.read(scanned(Files.write(path("no.pdf"), ByteArray(5000) { 7 }))).state)
             val closed = scanned(Files.write(path("closed.pdf"), ByteArray(5000) { 7 }))
-            java.io.File(closed.path).setReadable(false)
-            assertEquals(State.CLOSED, reader.read(closed).state)
+            // Windows has no such switch.
+            if (File(closed.path).setReadable(false)) assertEquals(State.CLOSED, reader.read(closed).state)
             assertEquals(State.CLOSED, reader.read(closed.copy(path = closed.path + " not there.pdf")).state)
             assertThrows(java.nio.file.NoSuchFileException::class.java) { runBlocking { reader.read(closed.copy(path = closed.path + " away/a.pdf")) } }
             assertEquals(State.UNREADABLE, reader.read(scanned(Files.write(path("empty.pdf"), ByteArray(0)))).state)
@@ -137,7 +137,7 @@ class PdfProcessTest {
 
     @Test
     fun theProcessIsShutIn() {
-        assumeTrue(File.separatorChar == '/')
+        assumeTrue("not on Windows yet", File.separatorChar == '/')
         val secret = Files.createTempFile(Path.of(System.getProperty("user.home")), ".findapage-test", ".txt")
         try {
             Files.writeString(secret, "x")

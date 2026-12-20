@@ -214,7 +214,12 @@ fun jpackage(name: String, type: String, folder: String, more: List<String> = em
     inputs.dir("packaging")
     outputs.dir(out)
     val before = out.get().asFile
-    doFirst { before.deleteRecursively() }
+    val windows = isWindows
+    doFirst {
+        // There files that may not be written cannot be deleted either.
+        if (windows) before.walk().forEach { it.setWritable(true) }
+        before.deleteRecursively()
+    }
     commandLine(
         listOf(
             "$jdkHome/bin/jpackage", "--type", type, "--name", "FindAPage", "--app-version", desktopVersion, "--vendor", "Schliweb",

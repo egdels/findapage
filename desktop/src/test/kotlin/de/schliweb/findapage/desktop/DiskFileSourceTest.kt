@@ -7,6 +7,7 @@ import de.schliweb.findapage.core.ScannedFile
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,7 +39,7 @@ class DiskFileSourceTest {
         // As Java itself sees them.
         val want = wanted.map { file ->
             val listed = Files.newDirectoryStream(file.parent).use { stream -> stream.first { Files.isSameFile(it, file) && !Files.isSymbolicLink(it) } }
-            ScannedFile(listed.toUri().toString(), listed.toString(), Files.size(file), Files.getLastModifiedTime(file).toMillis())
+            ScannedFile(listed.toUri().toString(), DiskFileSource.slashed(listed), Files.size(file), Files.getLastModifiedTime(file).toMillis())
         }.sortedBy { it.path }
         assertEquals(want, walk.files)
         assertEquals(want, told.sortedBy { it.path })
@@ -89,7 +90,8 @@ class DiskFileSourceTest {
     fun aFolderThatMayNotBeOpenedIsNotTakenForEmpty() = runBlocking<Unit> {
         write("open/a.pdf")
         val closed = write("closed/b.pdf").parent
-        closed.toFile().setReadable(false)
+        // Windows has no such switch.
+        assumeTrue(closed.toFile().setReadable(false))
         try {
             val walk = DiskFileSource().walk(DiskFileSource.folder(root))
             assertEquals(1, walk.files.size)

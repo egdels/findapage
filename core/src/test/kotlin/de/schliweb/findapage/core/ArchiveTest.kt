@@ -276,6 +276,6 @@ class ArchiveTest {
             File(root, it).apply { parentFile.mkdirs() }.writeText("x")
         }
         val walk = LocalFileSource().walk(Folder("", root.path, "real"))
-        assertEquals(listOf("B.PDF", "a.pdf", "d.pdf"), walk.files.map { Paths.lastComponent(it.path) })
+        assertEquals(listOf("B.PDF", "a.pdf", "d.pdf"), walk.files.map { File(it.path).name })
     }
 }

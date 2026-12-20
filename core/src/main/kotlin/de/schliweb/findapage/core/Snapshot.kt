@@ -10,6 +10,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** What is kept between launches beside the [TextFiles]. The version goes
  *  up when the text of unchanged files has to be read again. */
@@ -33,7 +35,8 @@ internal data class Snapshot(
                 // Without it the renamed file can be empty after a power cut.
                 out.fd.sync()
             }
-            if (!next.renameTo(file)) throw IOException("could not replace the index")
+            // File.renameTo replaces nothing on Windows.
+            Files.move(next.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             next.delete()
         }

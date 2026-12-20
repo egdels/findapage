@@ -127,7 +127,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
                 split.isVisible = loaded && contents.folders.isNotEmpty()
                 welcome.isVisible = loaded && contents.folders.isEmpty()
                 if (welcome.isVisible) view.clear()
-                removing.items.setAll(contents.folders.map { folder -> MenuItem(Texts.folder(folder.name, folder.path)).apply { isMnemonicParsing = false; setOnAction { leave(folder) } } })
+                removing.items.setAll(contents.folders.map { folder -> MenuItem(Texts.folder(folder.name, shown(folder))).apply { isMnemonicParsing = false; setOnAction { leave(folder) } } })
                 removing.isDisable = contents.folders.isEmpty()
             }
         }
@@ -157,7 +157,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
         scope.launch(Fx) {
             desk.away.collect { folders ->
                 show(away, folders.isNotEmpty())
-                away.text = Texts.away(folders.joinToString { it.path })
+                away.text = Texts.away(folders.joinToString(transform = ::shown))
             }
         }
         scope.launch(Fx) { combine(desk.results, desk.contents) { results, _ -> results }.collect(::fill) }
@@ -190,7 +190,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
     /** Asked because "remove" may sound like deleting the files. */
     private fun leave(folder: Folder) {
         val remove = ButtonType(Texts.REMOVE, ButtonBar.ButtonData.OK_DONE)
-        val alert = Alert(Alert.AlertType.NONE, folder.path + "\n\n" + Texts.REMOVE_WHAT, ButtonType(Texts.CANCEL, ButtonBar.ButtonData.CANCEL_CLOSE), remove)
+        val alert = Alert(Alert.AlertType.NONE, shown(folder) + "\n\n" + Texts.REMOVE_WHAT, ButtonType(Texts.CANCEL, ButtonBar.ButtonData.CANCEL_CLOSE), remove)
         alert.initOwner(scene.window)
         alert.headerText = Texts.remove(folder.name)
         alert.dialogPane.styleClass += "window"
@@ -263,7 +263,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
     private fun overview(): List<Row> {
         val now = desk.contents.value
         val rows = mutableListOf<Row>()
-        for (folder in now.folders) rows += Row.Heading(folder.name, Texts.documents(now.documents.count { Desk.inside(folder, it.path) }), folder.path)
+        for (folder in now.folders) rows += Row.Heading(folder.name, Texts.documents(now.documents.count { Desk.inside(folder, it.path) }), shown(folder))
         val silent = now.documents.filter { it.silence != null }.sortedByDescending { it.modified }
             .groupBy { it.silence }
         val none = silent.filterKeys { it != Silence.PARTLY }.values.sumOf { it.size }
@@ -307,6 +307,9 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
             isDisable = row is Row.Heading
         }
     }
+
+    /** Its path as this system writes it. */
+    private fun shown(folder: Folder) = File(folder.path).path
 
     private fun path(path: String) = Label(path).apply {
         styleClass += "muted"

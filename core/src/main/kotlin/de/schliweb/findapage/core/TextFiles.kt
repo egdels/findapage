@@ -10,8 +10,11 @@ import kotlinx.serialization.Serializable
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
@@ -75,8 +78,8 @@ private const val PLACED = 16
  * new files. Reading and adding may go on at the same time.
  */
 open class TextFiles private constructor(private val directory: File, val generation: Int, foldedEnd: Long, originalEnd: Long) {
-    private val foldedFile = RandomAccessFile(foldedPath(directory, generation), "rw").channel
-    private val originalFile = RandomAccessFile(originalPath(directory, generation), "rw").channel
+    private val foldedFile = open(foldedPath(directory, generation))
+    private val originalFile = open(originalPath(directory, generation))
 
     var foldedEnd = foldedEnd
         private set
@@ -221,19 +224,22 @@ open class TextFiles private constructor(private val directory: File, val genera
         }.flatMap { it.await() }
     }
 
-    private fun read(file: java.nio.channels.FileChannel, at: Long, size: Int, into: ByteArray = ByteArray(size)): ByteArray {
+    private fun read(file: FileChannel, at: Long, size: Int, into: ByteArray = ByteArray(size)): ByteArray {
         val buffer = ByteBuffer.wrap(into, 0, size)
         while (buffer.hasRemaining()) if (file.read(buffer, at + buffer.position()) < 0) throw EOFException()
         return into
     }
 
-    private fun write(file: java.nio.channels.FileChannel, bytes: ByteArray, at: Long) {
+    private fun write(file: FileChannel, bytes: ByteArray, at: Long) {
         val buffer = ByteBuffer.wrap(bytes)
         while (buffer.hasRemaining()) file.write(buffer, at + buffer.position())
     }
 
     companion object {
         private const val PIECE = 1 shl 20
+
+        /** Not a RandomAccessFile: on Windows [removeOthers] could not delete it while it is open. */
+        private fun open(file: File): FileChannel = FileChannel.open(file.toPath(), CREATE, READ, WRITE)
 
         private fun foldedPath(directory: File, generation: Int) = File(directory, "search-$generation.bin")
         private fun originalPath(directory: File, generation: Int) = File(directory, "text-$generation.bin")
