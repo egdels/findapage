@@ -6,6 +6,7 @@ package de.schliweb.findapage
 import android.content.Context
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import de.schliweb.findapage.core.MAX_CHARACTERS
 import de.schliweb.findapage.core.PdfReader
 import de.schliweb.findapage.core.PdfText
 import de.schliweb.findapage.core.ScannedFile
@@ -65,6 +66,5 @@ class SystemPdfReader(private val context: Context) : PdfReader {
     private companion object {
         const val MAX_BYTES = 500L * 1024 * 1024
         const val MAX_PAGES = 2_000
-        const val MAX_CHARACTERS = 5_000_000
     }
 }

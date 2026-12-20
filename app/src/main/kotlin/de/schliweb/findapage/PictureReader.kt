@@ -31,12 +31,12 @@ class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
     private val models = lazy { AssetModels(context) }
     private val engine = lazy { OcrEngine(models.value, DETECTION_SIDE, READERS) }
 
-    var pages = 0
+    var count = 0
         private set
     var nanos = 0L
         private set
 
-    override suspend fun read(document: Document, from: Int, page: suspend (RecognizedPage) -> Unit) = withContext(Dispatchers.Default) {
+    override suspend fun read(document: Document, pages: List<Int>, page: suspend (RecognizedPage) -> Unit) = withContext(Dispatchers.Default) {
         val file = try {
             context.contentResolver.openFileDescriptor(Uri.parse(document.uri), "r")
         } catch (e: RuntimeException) {
@@ -44,12 +44,13 @@ class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
         } ?: throw FileNotFoundException()
         file.use {
             PdfRenderer(it).use { pdf ->
-                for (index in from until min(pdf.pageCount, document.pageCount)) {
+                for (index in pages) {
+                    if (index >= pdf.pageCount) break
                     ensureActive()
                     val start = System.nanoTime()
                     val read = read(pdf, index)
                     nanos += System.nanoTime() - start
-                    pages++
+                    count++
                     page(read)
                 }
             }
@@ -64,10 +65,26 @@ class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
             return RecognizedPage("", emptyList())
         }
         return try {
+            if (isBlank(bitmap)) return RecognizedPage("", emptyList())
             RecognizedPage.of(engine.value.recognize(BitmapPageImage(bitmap)))
         } finally {
             bitmap.recycle()
         }
+    }
+
+    /** The back of a sheet, or an empty one: nothing that stands out from the paper. */
+    private fun isBlank(bitmap: Bitmap): Boolean {
+        val small = Bitmap.createScaledBitmap(bitmap, max(1, bitmap.width / 8), max(1, bitmap.height / 8), true)
+        val pixels = IntArray(small.width * small.height)
+        small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
+        var darkest = 255
+        var brightest = 0
+        for (pixel in pixels) {
+            val green = pixel shr 8 and 0xFF
+            darkest = min(darkest, green)
+            brightest = max(brightest, green)
+        }
+        return brightest - darkest < BLANK
     }
 
     /** A4 at 200 dpi. Smaller pages as large as that, long receipts and posters with bounds. */
@@ -116,6 +133,7 @@ class PictureReader(private val context: Context) : Recognizer, AutoCloseable {
         /** Half the memory of 1920, and on letters nothing lost. */
         const val DETECTION_SIDE = 960
         const val READERS = 4
+        const val BLANK = 8
         const val DPI = 200.0
         const val LONG_SIDE = 2339.0
         const val MAX_PIXELS = 8_000_000.0

@@ -36,6 +36,8 @@
     <string name="no_text">No text in it</string>
     <string name="waiting">Waiting for text recognition</string>
     <string name="waiting_why">Pictures of pages only. Their text is read while the phone is charging</string>
+    <string name="partly">Some pages without text</string>
+    <string name="partly_why">Searchable except for pages that are only pictures. They are read while the phone is charging</string>
     <string name="recognize_now">Read now</string>
     <string name="recognizing">Recognizing text: %1$d of %2$d pages</string>
     <string name="stop">Stop</string>

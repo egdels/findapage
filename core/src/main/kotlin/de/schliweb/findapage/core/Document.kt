@@ -30,17 +30,21 @@ data class Document(
     val state: State,
     val pageCount: Int,
     val place: Place,
-    /** How many pages were read off their pictures; null when none was tried. */
+    /** Up to which page those without text were read off their pictures; null when none was tried. */
     val recognized: Int? = null,
+    /** How many pages are yet to be read off their pictures; null in an index that did not count them. */
+    val waiting: Int? = null,
 ) {
-    val waitsForRecognition: Boolean
-        get() = if (recognized == null) state == State.NO_TEXT && pageCount > 0 else recognized < pageCount
+    val waitsForRecognition: Boolean get() = (waiting ?: 0) > 0
 
     val name: String get() = Paths.lastComponent(path)
 }
 
 /** What a [PdfReader] found in a file. */
 class PdfText(val state: State, val pages: List<String> = emptyList())
+
+/** How much text of one document is kept. */
+const val MAX_CHARACTERS = 5_000_000
 
 /** Reads the text layer of one file. */
 fun interface PdfReader {
@@ -52,7 +56,7 @@ fun interface PdfReader {
 
 /** Reads the text off the pictures of the pages of one document. */
 fun interface Recognizer {
-    /** Hands over the pages from number [from] (counted from 0) on, in
-     *  order. Throws an IOException when the file cannot be had now. */
-    suspend fun read(document: Document, from: Int, page: suspend (RecognizedPage) -> Unit)
+    /** Hands over the pages of these numbers (counted from 0), in order.
+     *  Throws an IOException when the file cannot be had now. */
+    suspend fun read(document: Document, pages: List<Int>, page: suspend (RecognizedPage) -> Unit)
 }

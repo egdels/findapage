@@ -30,7 +30,8 @@ class RecognitionTest {
     private val source = object : FileSource {
         override suspend fun walk(folder: Folder) = Walk(files, emptyList())
     }
-    private val reader = PdfReader { PdfText(State.NO_TEXT, List(pageCount) { "" }) }
+    private var layer: List<String>? = null
+    private val reader = PdfReader { PdfText(if (layer == null) State.NO_TEXT else State.SEARCHABLE, layer ?: List(pageCount) { "" }) }
 
     private suspend fun archive() = Archive(temporary.root, source, reader).apply { load(); add(folder); scan() }
     private fun page(text: String) = RecognizedPage(text, listOf(Placed(0, text.length, Spot(0f, 0.25f, 0.5f, 1f))))
@@ -38,7 +39,7 @@ class RecognitionTest {
     private fun Archive.text(index: Int) = contents.value.texts.page(document(), index)
     private fun attempts() = File(temporary.root, "attempts.json")
 
-    private val twoPages = Recognizer { _, from, page -> for (i in from until 2) page(page("Seite $i")) }
+    private val twoPages = Recognizer { _, pages, page -> for (i in pages) page(page("Seite $i")) }
 
     @Test
     fun whatWasReadOffPicturesIsFoundAlsoAfterARestart() = runTest {
@@ -73,8 +74,8 @@ class RecognitionTest {
         }
         val next = archive()
         assertEquals(1, next.document().recognized)
-        next.recognize { _, from, page ->
-            assertEquals(1, from)
+        next.recognize { _, pages, page ->
+            assertEquals(listOf(1), pages)
             page(page("Seite 1"))
         }
         assertEquals(listOf("Seite 0", "Seite 1"), listOf(next.text(0), next.text(1)))
@@ -85,7 +86,7 @@ class RecognitionTest {
     fun aFileThatIsAwayIsTriedAgainAndStopsNoOther() = runTest {
         files = listOf(ScannedFile("uri:a", "briefe/a.pdf", 10, 2), ScannedFile("uri:b", "briefe/b.pdf", 10, 1))
         val archive = archive()
-        repeat(5) { archive.recognize { document, from, page -> if (document.uri == "uri:a") throw IOException() else twoPages.read(document, from, page) } }
+        repeat(5) { archive.recognize { document, pages, page -> if (document.uri == "uri:a") throw IOException() else twoPages.read(document, pages, page) } }
         assertEquals(listOf(true, false), archive.contents.value.documents.map { it.waitsForRecognition })
     }
 
@@ -126,6 +127,50 @@ class RecognitionTest {
                 if (it == 24) assertEquals(20, Archive(temporary.root, source, reader).apply { load() }.document().recognized)
             }
         }
+    }
+
+    @Test
+    fun onlyThePagesWithoutTextAreRead() = runTest {
+        layer = listOf("Brief", "", "Anlage", "")
+        val archive = archive()
+        assertEquals(2, archive.document().waiting)
+        archive.recognize { _, pages, page ->
+            assertEquals(listOf(1, 3), pages)
+            for (i in pages) page(page("Bild $i"))
+        }
+        val next = archive()
+        assertEquals(listOf("Brief", "Bild 1", "Anlage", "Bild 3"), List(4) { next.text(it) })
+        assertEquals(listOf(0, 1, 0, 1), List(4) { next.contents.value.texts.words(next.document(), it).size })
+        assertTrue(!next.document().waitsForRecognition)
+    }
+
+    @Test
+    fun aStopBetweenPagesWithTextKeepsWhatIsLeft() = runTest {
+        layer = listOf("", "Brief", "", "")
+        val archive = archive()
+        assertFailsWith<CancellationException> {
+            archive.recognize { _, _, page ->
+                page(page("Bild 0"))
+                throw CancellationException()
+            }
+        }
+        val next = archive()
+        assertEquals(2, next.document().waiting)
+        next.recognize { _, pages, page -> assertEquals(listOf(2, 3), pages); for (i in pages) page(page("Bild $i")) }
+        assertEquals(listOf("Bild 0", "Brief", "Bild 2", "Bild 3"), List(4) { next.text(it) })
+    }
+
+    @Test
+    fun anIndexWithoutTheCountGetsItWhileLoading() = runTest {
+        layer = listOf("Brief", "")
+        archive()
+        val index = File(temporary.root, "documents.json")
+        val older = index.readText().replace(Regex(",\"waiting\":\\d+"), "")
+        assertTrue(older != index.readText())
+        index.writeText(older)
+        val archive = Archive(temporary.root, source, { error("nothing is read again") }).apply { load(); scan() }
+        assertEquals(1, archive.document().waiting)
+        assertEquals("Brief", archive.text(0))
     }
 
     @Test

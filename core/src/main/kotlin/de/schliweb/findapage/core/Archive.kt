@@ -111,7 +111,15 @@ class Archive(
             TextFiles.removeOthers(directory, stored.generation)
         }
         outdated = stored.version != Snapshot.CURRENT_VERSION
+        val now = _contents.value
+        if (now.documents.any { it.waiting == null }) {
+            _contents.value = Contents(now.folders, now.documents.map { if (it.waiting == null) counted(it, now.texts) else it }, now.texts)
+            unsaved = true
+        }
     }
+
+    private fun counted(document: Document, texts: TextFiles) =
+        document.copy(waiting = texts.emptyPages(document, document.recognized ?: 0).size)
 
     /** Texts of changed and removed files stay in the files until they
      *  make up more than half. Done while nobody searches yet. */
@@ -262,8 +270,9 @@ class Archive(
 
     private suspend fun read(file: ScannedFile): Document? = try {
         val text = reader.read(file)
-        val place = _contents.value.texts.add(PreparedText(Paths.lastComponent(file.path), text.pages))
-        Document(file.uri, file.path, file.fileSize, file.modified, text.state, text.pages.size, place)
+        val texts = _contents.value.texts
+        val place = texts.add(PreparedText(Paths.lastComponent(file.path), text.pages))
+        counted(Document(file.uri, file.path, file.fileSize, file.modified, text.state, text.pages.size, place), texts)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -273,21 +282,21 @@ class Archive(
     }
 
     /**
-     * Reads documents without text off their pictures, the newest first,
-     * until none is left or it is cancelled. A long one is kept piece by
+     * Reads pages without text off their pictures until none is left or it
+     * is cancelled: first documents without any text, the newest first. A long one is kept piece by
      * piece, so that it goes on where it stopped.
      */
     suspend fun recognize(recognizer: Recognizer) = scanning.withLock {
-        val waiting = _contents.value.documents.filter { it.waitsForRecognition }.sortedByDescending { it.modified }
+        val waiting = _contents.value.documents.filter { it.waitsForRecognition }.sortedWith(compareBy<Document> { it.state != State.NO_TEXT }.thenByDescending { it.modified })
         if (waiting.isEmpty()) return@withLock
-        val total = waiting.sumOf { it.pageCount - (it.recognized ?: 0) }
+        val total = waiting.sumOf { it.waiting ?: 0 }
         var before = 0
         _recognizing.value = Progress(0, total)
         try {
             for (document in waiting) {
                 currentCoroutineContext().ensureActive()
                 if (!recognize(document, recognizer) { _recognizing.value = Progress(before + it, total) }) break
-                before += document.pageCount - (document.recognized ?: 0)
+                before += document.waiting ?: 0
                 _recognizing.value = Progress(before, total)
             }
         } finally {
@@ -305,39 +314,39 @@ class Archive(
         try {
             val pages = MutableList(document.pageCount) { texts.page(document, it) }
             val words = MutableList(document.pageCount) { texts.words(document, it) }
-            var done = from
-            var kept = from
-            fun keep() {
+            val todo = texts.emptyPages(document, from)
+            var read = 0
+            var kept = 0
+            fun keep(upTo: Int, waiting: Int) {
                 storing = true
                 val state = if (pages.all(String::isEmpty)) State.NO_TEXT else State.SEARCHABLE
-                replace(document.copy(state = state, recognized = done, place = texts.add(PreparedText(document.name, pages, words))))
-                kept = done
+                replace(document.copy(state = state, recognized = upTo, waiting = waiting, place = texts.add(PreparedText(document.name, pages, words))))
+                kept = read
                 storing = false
                 if (clock() - savedAt >= SAVE_EVERY_MS) save()
             }
             if (!attempt(document.path, from)) {
                 // What was read before stays, the rest is left alone.
-                done = document.pageCount
-                keep()
+                keep(document.pageCount, 0)
                 return true
             }
             begun = true
             storing = false
             try {
-                recognizer.read(document, from) { page ->
-                    if (done < pages.size) {
-                        pages[done] = page.text
-                        words[done] = page.words
-                        done++
-                        progress(done - from)
+                recognizer.read(document, todo) { page ->
+                    if (read < todo.size) {
+                        pages[todo[read]] = page.text
+                        words[todo[read]] = page.words
+                        read++
+                        progress(read)
                         // Each piece is written anew with all before it: growing steps keep that small.
-                        if (done - kept >= maxOf(KEEP_EVERY_PAGES, kept / 2)) keep()
+                        if (read - kept >= maxOf(KEEP_EVERY_PAGES, kept / 2)) keep(todo[read - 1] + 1, todo.size - read)
                     }
                 }
                 // Fewer pages than the first reader counted: there is no more to come.
-                done = document.pageCount
+                keep(document.pageCount, 0)
             } finally {
-                if (done > kept && !storing) keep()
+                if (read > kept && !storing) keep(todo[read - 1] + 1, todo.size - read)
             }
             return true
         } catch (e: CancellationException) {

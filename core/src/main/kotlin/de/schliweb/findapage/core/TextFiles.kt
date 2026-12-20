@@ -142,6 +142,16 @@ open class TextFiles private constructor(private val directory: File, val genera
         return String(read(originalFile, place.original + start, bounds.getInt() - start))
     }
 
+    /** The pages from number [from] on that have no text. */
+    fun emptyPages(document: Document, from: Int): List<Int> {
+        // Of the longest books the reader leaves out the end: those pages only seem empty.
+        val cutShort = document.recognized == null && document.place.originalSize >= MAX_CHARACTERS
+        if (from >= document.pageCount || cutShort) return emptyList()
+        val table = ByteBuffer.wrap(read(originalFile, document.place.original + 4L * from, 4 * (document.pageCount - from + 1)))
+        val starts = IntArray(document.pageCount - from + 1) { table.getInt() }
+        return (from until document.pageCount).filter { starts[it - from] == starts[it - from + 1] }
+    }
+
     /** Where the words of a page stand that was read off its picture. */
     fun words(document: Document, index: Int): List<Placed> {
         if (document.recognized == null || index !in 0 until document.pageCount) return emptyList()

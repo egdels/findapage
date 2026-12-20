@@ -181,6 +181,8 @@ class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
         reader.textNanos.set(0)
         val summary = timed("scan with $inFlight in flight") { archive.scan(inFlight) }
         _away.value = summary.away
+        val waiting = contents.value.documents.filter { it.waitsForRecognition }
+        trace("${waiting.sumOf { it.waiting ?: 0 }} pages in ${waiting.size} documents wait for the recognition")
         // It goes on where it stopped.
         if (interrupted) recognition.start() else recognition.schedule()
         trace(

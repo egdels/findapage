@@ -233,10 +233,10 @@ private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.
 private const val MAX_CHIPS = 8
 
 /** Why a document cannot be searched. */
-private enum class Silence { WAITING, NO_TEXT, LOCKED, UNREADABLE }
+private enum class Silence { WAITING, NO_TEXT, LOCKED, UNREADABLE, PARTLY }
 
 private fun silence(document: Document) = when (document.state) {
-    State.SEARCHABLE -> null
+    State.SEARCHABLE -> if (document.waitsForRecognition) Silence.PARTLY else null
     State.NO_TEXT -> if (document.waitsForRecognition) Silence.WAITING else Silence.NO_TEXT
     State.LOCKED -> Silence.LOCKED
     State.UNREADABLE -> Silence.UNREADABLE
@@ -247,6 +247,7 @@ private val silences = listOf(
     Triple(Silence.NO_TEXT, R.string.no_text, R.string.no_text_why),
     Triple(Silence.LOCKED, R.string.locked, R.string.locked_why),
     Triple(Silence.UNREADABLE, R.string.unreadable, R.string.unreadable_why),
+    Triple(Silence.PARTLY, R.string.partly, R.string.partly_why),
 )
 
 /** Shown while the search field is empty: the folders, and what in them cannot be searched. */
@@ -264,7 +265,7 @@ private fun FoldersView(folders: List<Folder>, documents: List<Document>, onReco
                     Text(folder.name, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
                     Text(pluralStringResource(R.plurals.documents, count, count))
                 }
-                val count = silent.values.sumOf { it.size }
+                val count = silent.filterKeys { it != Silence.PARTLY }.values.sumOf { it.size }
                 if (count > 0) {
                     Text(
                         pluralStringResource(R.plurals.not_searchable, count, count),
@@ -292,7 +293,7 @@ private fun FoldersView(folders: List<Folder>, documents: List<Document>, onReco
                     }
                     Icon(painterResource(R.drawable.ic_unfold), null, Modifier.rotate(if (open) 180f else 0f))
                 }
-                if (state == Silence.WAITING && onRecognize != null) {
+                if (onRecognize != null && (state == Silence.WAITING || state == Silence.PARTLY && Silence.WAITING !in silent)) {
                     TextButton(onRecognize, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.recognize_now)) }
                 }
                 HorizontalDivider()

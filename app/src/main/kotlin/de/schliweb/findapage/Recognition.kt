@@ -17,7 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
-/** Reads documents without text off their pictures: while the phone is
+/** Reads pages without text off their pictures: while the phone is
  *  charging, or at once when asked to. One run at a time. */
 class Recognition(private val app: FindAPageApplication) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -34,8 +34,8 @@ class Recognition(private val app: FindAPageApplication) {
                 app.archive.recognize(reader)
             } finally {
                 reader.close()
-                if (BuildConfig.BUILD_TYPE == "trial" && reader.pages > 0) {
-                    Log.i(FindAPageApplication.TAG, "recognized ${reader.pages} pages, ${reader.nanos / 1_000_000 / reader.pages} ms each")
+                if (BuildConfig.BUILD_TYPE == "trial" && reader.count > 0) {
+                    Log.i(FindAPageApplication.TAG, "recognized ${reader.count} pages, ${reader.nanos / 1_000_000 / reader.count} ms each")
                 }
             }
         }.also { job = it }
