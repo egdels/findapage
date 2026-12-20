@@ -1,0 +1,21 @@
+// Copyright (C) 2026 Christian Kierdorf
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Makes invented letters as PDFs for trying the app; not part of it.
+// PdfWriter and GlyphlessFont are unchanged copies from MakeACopy
+// (Apache-2.0), so the files are built like the ones it writes.
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    application
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+application { mainClass = "de.schliweb.findapage.samples.MainKt" }

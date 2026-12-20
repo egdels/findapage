@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 Christian Kierdorf
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!-- A page and a magnifier, for the time being. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M36,28h28l10,10v42h-38z" />
+    <path android:strokeColor="#1F5E5B" android:strokeWidth="3" android:pathData="M42,42h20M42,49h14" />
+    <path android:strokeColor="#E8A33D" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M60,50a10,10 0,1 1,-0.01 0zM67,67l11,11" />
+</vector>
