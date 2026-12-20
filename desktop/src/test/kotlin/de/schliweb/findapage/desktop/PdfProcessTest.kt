@@ -124,6 +124,18 @@ class PdfProcessTest {
     }
 
     @Test
+    fun picturesAreLeftOutForTheTextOnly() {
+        val file = Scans.write(path("scan.pdf"), List(3) { Scans.page(it) }, noise = 10)
+        PdfProcess().use { process ->
+            assertEquals(listOf("", "", ""), process.text(file, 10, 10_000))
+            assertTrue("${process.bytesGiven} of ${Files.size(file)}", process.bytesGiven < Files.size(file) / 10)
+            process.open(file)
+            val page = process.draw(1, 800)
+            assertTrue((0 until page.width * page.height).count { page.pixels.get(4 * it).toInt() and 0xFF < 128 } > 5000)
+        }
+    }
+
+    @Test
     fun theProcessIsShutIn() {
         assumeTrue(File(PdfProcess.SANDBOX).canExecute())
         val secret = Files.createTempFile(Path.of(System.getProperty("user.home")), ".findapage-test", ".txt")

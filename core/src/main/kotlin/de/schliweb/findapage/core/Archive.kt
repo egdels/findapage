@@ -246,22 +246,25 @@ class Archive(
             _progress.value = Progress(done, total, seen.size.takeIf { looking })
         }
 
-        suspend fun found(files: List<ScannedFile>) = results.withLock {
-            for (file in files) {
-                if (!seen.add(file.path)) continue
-                var document = known[file.path]
-                // The same file, reached through another folder than before.
-                if (document != null && document.uri != file.uri) {
-                    document = document.copy(uri = file.uri)
-                    known[file.path] = document
-                    moved = true
+        suspend fun found(files: List<ScannedFile>) {
+            results.withLock {
+                for (file in files) {
+                    if (!seen.add(file.path)) continue
+                    var document = known[file.path]
+                    // The same file, reached through another folder than before.
+                    if (document != null && document.uri != file.uri) {
+                        document = document.copy(uri = file.uri)
+                        known[file.path] = document
+                        moved = true
+                    }
+                    if (outdated && document?.recognized == null || document == null || document.state == State.CLOSED || document.fileSize != file.fileSize || document.modified != file.modified) {
+                        total++
+                        waiting.add(file)
+                    }
                 }
-                if (outdated && document?.recognized == null || document == null || document.state == State.CLOSED || document.fileSize != file.fileSize || document.modified != file.modified) {
-                    total++
-                    waiting.add(file)
-                }
+                tell()
             }
-            tell()
+            waiting.awaitRoom()
         }
 
         suspend fun take(file: ScannedFile, document: Document?) = results.withLock {

@@ -72,7 +72,9 @@ class Pdfium(library: String) {
     private fun MethodHandle.int(vararg arguments: Any) = invokeWithArguments(*arguments) as Int
     private val MemorySegment.isNull get() = address() == 0L
 
-    inner class Document(length: Long, private val blocks: Blocks) : AutoCloseable {
+    /** [textOnly]: pictures are not read from the file. PDFium asks for them
+     *  with every page, though it does nothing with them for the text. */
+    inner class Document(length: Long, private val blocks: Blocks, private val textOnly: Boolean = false) : AutoCloseable {
         private val arena = Arena.ofConfined()
         private val handle: MemorySegment
         val pageCount: Int
@@ -95,6 +97,10 @@ class Pdfium(library: String) {
 
         @Suppress("unused")
         fun block(nothing: MemorySegment, position: Long, to: MemorySegment, size: Long): Int = try {
+            if (textOnly && size >= WORTH_LEAVING_OUT && isPicture(position)) {
+                to.reinterpret(size).fill(0)
+                return 1
+            }
             var done = 0L
             while (done < size) {
                 val piece = blocks.read(position + done, minOf(size - done, PIECE).toInt())
@@ -106,6 +112,22 @@ class Pdfium(library: String) {
         } catch (_: Throwable) {
             // Nothing may be thrown into C++.
             0
+        }
+
+        /** Whether the stream that starts at [position] belongs to a picture.
+         *  PDFium asks for the whole of a stream at once, and its dictionary
+         *  stands right before it. */
+        private fun isPicture(position: Long): Boolean {
+            val from = maxOf(0, position - DICTIONARY)
+            val before = StringBuilder()
+            while (from + before.length < position) {
+                val piece = blocks.read(from + before.length, (position - from - before.length).toInt())
+                if (piece == null || piece.isEmpty()) return false
+                before.append(String(piece, Charsets.ISO_8859_1))
+            }
+            if (!before.trimEnd('\r', '\n').endsWith("stream")) return false
+            val start = before.lastIndexOf("obj")
+            return start >= 0 && !before.startsWith("end", maxOf(0, start - 3)) && PICTURE in before.substring(start)
         }
 
         @Suppress("unused")
@@ -210,5 +232,10 @@ class Pdfium(library: String) {
         const val ANNOTATIONS = 1
         const val GRID = 1 shl 20
         const val PIECE = 1L shl 20
+
+        /** A jump costs a disk more time than to read on for a bit. */
+        const val WORTH_LEAVING_OUT = 64L * 1024
+        const val DICTIONARY = 2048L
+        val PICTURE = Regex("/Subtype\\s*/Image\\b")
     }
 }

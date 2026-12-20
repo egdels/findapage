@@ -92,7 +92,7 @@ object FolderList {
                         }
                         val size = if (ofFile and LENGTH != 0) buffer.get(JAVA_LONG_UNALIGNED, next) else null
                         entries += when {
-                            kind == A_FOLDER -> Entry(name, Kind.FOLDER)
+                            kind == A_FOLDER -> Entry(name, Kind.FOLDER, modified = modified ?: 0)
                             kind == A_FILE && size != null && modified != null -> Entry(name, Kind.FILE, size, modified)
                             kind == 0 || kind == A_FILE -> Entry(name, Kind.UNKNOWN)
                             else -> Entry(name, Kind.OTHER)

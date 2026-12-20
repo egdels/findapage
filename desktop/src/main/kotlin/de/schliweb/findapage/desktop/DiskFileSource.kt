@@ -23,48 +23,67 @@ import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /** Folders of this computer and of shares that are connected to it. */
-class DiskFileSource : FileSource {
+class DiskFileSource(private val memory: Path? = null) : FileSource {
     override suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit): Walk = withContext(Dispatchers.IO) {
         val root = Path.of(folder.path)
         if (!Files.isDirectory(root)) throw FileNotFoundException()
         // Where a share was connected an empty folder may be left over.
         // Taking it for the share would forget everything that was read.
         if (isMountPoint(folder.path) && Files.newDirectoryStream(root).use { !it.iterator().hasNext() }) throw FileNotFoundException()
-        val walk = Looking(found).all(root)
+        val bare = memory?.let { BareFolders(it, folder.path) }
+        val walk = try {
+            Looking(found, bare).all(root).also { bare?.complete() }
+        } finally {
+            bare?.save()
+        }
         // The connection broke on the way: what is missing is not gone.
         if (!Files.isDirectory(root)) throw FileNotFoundException()
         walk
     }
 
+    fun forget(folder: Folder) {
+        memory?.let { BareFolders(it, folder.path).delete() }
+    }
+
     /** Several folders at once: over a network most of the time goes by waiting. */
-    private class Looking(private val found: suspend (List<ScannedFile>) -> Unit) {
+    private class Looking(private val found: suspend (List<ScannedFile>) -> Unit, private val bare: BareFolders?) {
         private val permits = Semaphore(AT_ONCE)
         private val files = ConcurrentLinkedQueue<ScannedFile>()
         private val unreadable = ConcurrentLinkedQueue<String>()
 
         suspend fun all(root: Path): Walk {
-            coroutineScope { look(root, encoded(root), isRoot = true) }
+            coroutineScope { look(root, encoded(root), 0, isRoot = true) }
             return Walk(files.sortedBy { it.path }, unreadable.toList())
         }
 
-        private suspend fun CoroutineScope.look(dir: Path, uri: String, isRoot: Boolean = false) {
-            val entries = try {
+        private suspend fun CoroutineScope.look(dir: Path, uri: String, modified: Long, isRoot: Boolean = false) {
+            if (bare?.isBare(dir, modified) == true) return
+            val subfolders = mutableListOf<FolderList.Entry>()
+            try {
+                // Held while [found] lets it wait: then no other folder is listed either.
                 permits.withPermit {
                     ensureActive()
-                    FolderList.of(dir)
+                    found(sorted(dir, uri, modified, FolderList.of(dir), subfolders))
                 }
             } catch (e: IOException) {
                 if (isRoot) throw e
                 unreadable += slashed(dir)
                 return
             }
+            for (entry in subfolders) launch { look(dir.resolve(entry.name), uri + "/" + encoded(entry.name), entry.modified) }
+        }
+
+        /** The PDFs among the [entries] of a folder; its subfolders go to [subfolders]. */
+        private fun sorted(dir: Path, uri: String, modified: Long, entries: List<FolderList.Entry>, subfolders: MutableList<FolderList.Entry>): List<ScannedFile> {
             val here = mutableListOf<ScannedFile>()
+            var unknown = false
             for (entry in entries) {
                 val path = dir.resolve(entry.name)
                 when (entry.kind) {
-                    FolderList.Kind.FOLDER -> if (!isHidden(entry.name)) launch { look(path, uri + "/" + encoded(entry.name)) }
+                    FolderList.Kind.FOLDER -> if (!isHidden(entry.name)) subfolders += entry
                     FolderList.Kind.FILE -> if (isPdfName(entry.name)) here += ScannedFile(uri + "/" + encoded(entry.name), slashed(path), entry.size, entry.modified)
                     FolderList.Kind.UNKNOWN -> {
+                        unknown = true
                         unreadable += slashed(path)
                         // What cannot even be looked at is not taken for deleted.
                         if (isPdfName(entry.name)) unreadable += slashed(dir)
@@ -72,10 +91,9 @@ class DiskFileSource : FileSource {
                     FolderList.Kind.OTHER -> {}
                 }
             }
-            if (here.isNotEmpty()) {
-                files += here
-                found(here)
-            }
+            files += here
+            if (here.isEmpty() && subfolders.isEmpty() && !unknown) bare?.remember(dir, modified)
+            return here
         }
     }
 

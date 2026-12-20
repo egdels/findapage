@@ -34,6 +34,19 @@ class ReadingQueueTest {
     }
 
     @Test
+    fun lookingWaitsWhilePlentyIsToBeRead() = runTest {
+        val queue = ReadingQueue()
+        queue.awaitRoom()
+        repeat(250) { queue.add(file("$it", it.toLong())) }
+        val looking = async { queue.awaitRoom() }
+        repeat(50) { queue.next() }
+        runCurrent()
+        assertTrue(looking.isActive)
+        queue.next()
+        looking.await()
+    }
+
+    @Test
     fun onlyOneLargeFileIsOut() = runTest {
         val queue = ReadingQueue()
         queue.add(file("large 1", 9, large))

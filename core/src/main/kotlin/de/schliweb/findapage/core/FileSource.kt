@@ -24,7 +24,8 @@ data class Walk(val files: List<ScannedFile>, val unreadable: List<String> = emp
  *  ones left out. Reads nothing in them. */
 interface FileSource {
     /** Throws an IOException when [folder] itself cannot be listed. May tell
-     *  [found] what it comes across on the way, from several threads at once. */
+     *  [found] what it comes across on the way, from several threads at once.
+     *  That returns only when the walk is to go on. */
     suspend fun walk(folder: Folder, found: suspend (List<ScannedFile>) -> Unit = {}): Walk
 }
 

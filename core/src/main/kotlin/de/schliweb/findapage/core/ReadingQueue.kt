@@ -26,6 +26,12 @@ internal class ReadingQueue {
     /** Nothing more is added. */
     fun close() = change { closed = true }
 
+    /** Waits while plenty is there to be read: looking further would only
+     *  take the disk's time from the reading. */
+    suspend fun awaitRoom() {
+        changes.first { synchronized(this) { small.size + large.size } < PLENTY }
+    }
+
     /** After each [next]. */
     fun done(file: ScannedFile) {
         if (file.isLarge) change { largeIsOut = false }
@@ -39,7 +45,9 @@ internal class ReadingQueue {
                 val from = listOfNotNull(small.peek(), large.peek().takeIf { !largeIsOut }).minWithOrNull(newestFirst)
                 if (from != null) {
                     if (from.isLarge) largeIsOut = true
-                    return (if (from.isLarge) large else small).poll()
+                    val file = (if (from.isLarge) large else small).poll()
+                    if (small.size + large.size == PLENTY - 1) changes.update { it + 1 }
+                    return file
                 }
                 if (closed && large.isEmpty()) return null
             }
@@ -55,6 +63,7 @@ internal class ReadingQueue {
     private val ScannedFile.isLarge get() = fileSize >= LARGE_BYTES
 
     private companion object {
+        const val PLENTY = 200
         const val LARGE_BYTES = 24L shl 20
     }
 }

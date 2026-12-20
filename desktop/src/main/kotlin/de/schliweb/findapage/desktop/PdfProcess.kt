@@ -271,7 +271,7 @@ class PdfProcess : AutoCloseable {
         private const val MOST_BYTES = 400L shl 20
         private const val MOST_PAGES = 100_000
         private const val MOST_LETTERS = 200_000
-        private const val MOST_AT_ONCE = 8 * BLOCK
+        private const val MOST_AT_ONCE = MOST_BLOCKS * BLOCK
 
         /** Without any answer; and altogether, for one request. */
         private val SILENT_NS = TimeUnit.SECONDS.toNanos(java.lang.Long.getLong("findapage.silent", 60))

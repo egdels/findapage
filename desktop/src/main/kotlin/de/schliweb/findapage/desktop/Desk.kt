@@ -55,7 +55,8 @@ class Desk(directory: Path) : AutoCloseable {
 
     class AlreadyRunning : Exception()
 
-    private val archive = Archive(directory.resolve("index").toFile(), DiskFileSource(), reader, log = ::trace, recognition = Archive.RecognitionVersion(NcnnModels.VERSION, everything = true))
+    private val source = DiskFileSource(directory.resolve("folders"))
+    private val archive = Archive(directory.resolve("index").toFile(), source, reader, log = ::trace, recognition = Archive.RecognitionVersion(NcnnModels.VERSION, everything = true))
     val contents = archive.contents
     val progress = archive.progress
 
@@ -156,7 +157,10 @@ class Desk(directory: Path) : AutoCloseable {
 
     fun add(folder: Path) = change { archive.add(DiskFileSource.folder(folder)) }
 
-    fun remove(folder: Folder) = change { archive.remove(folder) }
+    fun remove(folder: Folder) = change {
+        archive.remove(folder)
+        source.forget(folder)
+    }
 
     fun rescan() {
         if (progress.value == null) change {}

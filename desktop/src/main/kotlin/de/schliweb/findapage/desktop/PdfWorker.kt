@@ -35,7 +35,8 @@ internal object Say {
     const val PAGE = 25
 }
 
-internal const val BLOCK = 128 * 1024
+internal const val BLOCK = 32 * 1024
+internal const val MOST_BLOCKS = 32
 
 fun main(arguments: Array<String>) {
     val input = DataInputStream(FileInputStream(FileDescriptor.`in`).buffered(1 shl 16))
@@ -92,7 +93,7 @@ private class PdfWorker(private val pdfium: Pdfium, private val input: DataInput
     }
 
     private fun text(length: Long, maxPages: Int, maxCharacters: Int) {
-        pdfium.Document(length, Cache(length)).use { document ->
+        pdfium.Document(length, Cache(length), textOnly = true).use { document ->
             val pages = minOf(document.pageCount, maxPages)
             var room = maxCharacters
             for (index in 0 until pages) {
@@ -152,9 +153,10 @@ private class PdfWorker(private val pdfium: Pdfium, private val input: DataInput
         for (value in boxes) output.writeFloat(value)
     }
 
-    /** Pieces of the file, the last ones kept. Reading on and on, more
-     *  is asked for at once: each question costs a round trip to a share. */
+    /** Pieces of the file, the last ones kept. Reading on and on, more and
+     *  more is asked for at once: each question costs a round trip to a share. */
     private inner class Cache(private val length: Long) : Blocks {
+        private var more = 1
         private val blocks = object : LinkedHashMap<Long, ByteArray>(64, 0.75f, true) {
             override fun removeEldestEntry(eldest: Map.Entry<Long, ByteArray>) = size > KEPT
         }
@@ -167,7 +169,7 @@ private class PdfWorker(private val pdfium: Pdfium, private val input: DataInput
         }
 
         private fun ask(number: Long): ByteArray? {
-            val more = if (number - 1 in blocks && number - 2 in blocks) AHEAD else 1
+            more = if (number - 1 in blocks) minOf(2 * more, MOST_BLOCKS) else 1
             answer(Say.GIVE)
             output.writeLong(number * BLOCK)
             output.writeInt(minOf(length - number * BLOCK, more.toLong() * BLOCK).toInt())
@@ -181,7 +183,6 @@ private class PdfWorker(private val pdfium: Pdfium, private val input: DataInput
     }
 
     private companion object {
-        const val KEPT = 96
-        const val AHEAD = 8
+        const val KEPT = 384
     }
 }

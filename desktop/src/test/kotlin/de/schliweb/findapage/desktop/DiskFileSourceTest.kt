@@ -46,6 +46,36 @@ class DiskFileSourceTest {
     }
 
     @Test
+    fun foldersWithoutPdfsAreListedAgainOnlyAfterAChange() = runBlocking<Unit> {
+        val memory = temporary.newFolder("memory").toPath()
+        val old = FileTime.fromMillis(1_700_000_000_000)
+        write("all/photos/a.jpg")
+        write("all/letters/b.pdf")
+        val photos = root.resolve("all/photos")
+        fun names() = runBlocking { DiskFileSource(memory).walk(DiskFileSource.folder(root.resolve("all"))).files.map { it.path.substringAfterLast('/') } }
+        Files.setLastModifiedTime(photos, old)
+        assertEquals(listOf("b.pdf"), names())
+        // Behind its back: not seen, so it was not looked into.
+        write("all/photos/c.pdf")
+        Files.setLastModifiedTime(photos, old)
+        assertEquals(listOf("b.pdf"), names())
+        // Any real change shows in the folder's time.
+        write("all/photos/d.pdf")
+        assertEquals(listOf("b.pdf", "c.pdf", "d.pdf"), names())
+        Files.setLastModifiedTime(photos, old)
+        assertEquals(listOf("b.pdf", "c.pdf", "d.pdf"), names())
+        // A new folder is nothing to rely on yet.
+        write("all/new/e.jpg")
+        names()
+        val time = Files.getLastModifiedTime(root.resolve("all/new"))
+        write("all/new/f.pdf")
+        Files.setLastModifiedTime(root.resolve("all/new"), time)
+        assertEquals(listOf("b.pdf", "f.pdf", "c.pdf", "d.pdf"), names())
+        DiskFileSource(memory).forget(DiskFileSource.folder(root.resolve("all")))
+        assertEquals(emptyList<String>(), Files.list(memory).use { stream -> stream.map { it.toString() }.toList() })
+    }
+
+    @Test
     fun bothWaysOfListingAgree() {
         repeat(3000) { write("many/a rather long name of a file, so that it takes several rounds $it.pdf", it % 7) }
         write("many/folder/a.pdf")
