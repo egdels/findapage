@@ -50,7 +50,7 @@ import java.util.Date
 /** The search and its hits on the left, the document on the right. */
 class MainWindow(private val desk: Desk, private val scope: CoroutineScope, openElsewhere: (Path) -> Unit, showInFolder: (Path) -> Unit) : BorderPane() {
     private sealed interface Row {
-        data class Heading(val title: String, val below: String) : Row
+        data class Heading(val title: String, val below: String, val path: String? = null) : Row
         data class Group(val silence: Silence, val count: Int, val open: Boolean, val readNow: Boolean) : Row
         data class Doc(val document: Document, val page: Int, val excerpt: Excerpt?, val inGroup: Boolean) : Row
     }
@@ -127,7 +127,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
                 split.isVisible = loaded && contents.folders.isNotEmpty()
                 welcome.isVisible = loaded && contents.folders.isEmpty()
                 if (welcome.isVisible) view.clear()
-                removing.items.setAll(contents.folders.map { folder -> MenuItem(folder.name).apply { isMnemonicParsing = false; setOnAction { leave(folder) } } })
+                removing.items.setAll(contents.folders.map { folder -> MenuItem(Texts.folder(folder.name, folder.path)).apply { isMnemonicParsing = false; setOnAction { leave(folder) } } })
                 removing.isDisable = contents.folders.isEmpty()
             }
         }
@@ -157,7 +157,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
         scope.launch(Fx) {
             desk.away.collect { folders ->
                 show(away, folders.isNotEmpty())
-                away.text = Texts.away(folders.joinToString { it.name })
+                away.text = Texts.away(folders.joinToString { it.path })
             }
         }
         scope.launch(Fx) { combine(desk.results, desk.contents) { results, _ -> results }.collect(::fill) }
@@ -190,7 +190,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
     /** Asked because "remove" may sound like deleting the files. */
     private fun leave(folder: Folder) {
         val remove = ButtonType(Texts.REMOVE, ButtonBar.ButtonData.OK_DONE)
-        val alert = Alert(Alert.AlertType.NONE, Texts.REMOVE_WHAT, ButtonType(Texts.CANCEL, ButtonBar.ButtonData.CANCEL_CLOSE), remove)
+        val alert = Alert(Alert.AlertType.NONE, folder.path + "\n\n" + Texts.REMOVE_WHAT, ButtonType(Texts.CANCEL, ButtonBar.ButtonData.CANCEL_CLOSE), remove)
         alert.initOwner(scene.window)
         alert.headerText = Texts.remove(folder.name)
         alert.dialogPane.styleClass += "window"
@@ -263,7 +263,7 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
     private fun overview(): List<Row> {
         val now = desk.contents.value
         val rows = mutableListOf<Row>()
-        for (folder in now.folders) rows += Row.Heading(folder.name, Texts.documents(now.documents.count { Desk.inside(folder, it.path) }))
+        for (folder in now.folders) rows += Row.Heading(folder.name, Texts.documents(now.documents.count { Desk.inside(folder, it.path) }), folder.path)
         val silent = now.documents.filter { it.silence != null }.sortedByDescending { it.modified }
             .groupBy { it.silence }
         val none = silent.filterKeys { it != Silence.PARTLY }.values.sumOf { it.size }
@@ -289,7 +289,11 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
             text = null
             graphic = if (empty) null else when (row) {
                 null -> null
-                is Row.Heading -> VBox(2.0, Label(row.title).apply { styleClass += "title"; isWrapText = true }, muted(row.below))
+                is Row.Heading -> VBox(2.0, Label(row.title).apply { styleClass += "title"; isWrapText = true }).apply {
+                    // Folders of the same name are told apart by it.
+                    row.path?.let { children += path(it) }
+                    children += muted(row.below)
+                }
                 is Row.Group -> VBox(2.0, Label("${if (row.open) "▾" else "▸"} ${Texts.title(row.silence)} · ${"%,d".format(row.count)}").apply { styleClass += "group" }, muted(Texts.why(row.silence))).apply {
                     if (row.readNow) children += Button(Texts.READ_NOW).apply { styleClass += "link"; setOnAction { desk.recognizeNow() } }
                 }
@@ -302,6 +306,11 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
             }
             isDisable = row is Row.Heading
         }
+    }
+
+    private fun path(path: String) = Label(path).apply {
+        styleClass += "muted"
+        textOverrun = javafx.scene.control.OverrunStyle.CENTER_ELLIPSIS
     }
 
     private fun muted(text: String) = Label(text).apply { styleClass += "muted"; isWrapText = true }

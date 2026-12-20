@@ -30,6 +30,7 @@ object Texts {
     const val STOP = "Stop"
     const val ALREADY = "FindAPage is running already."
 
+    fun folder(name: String, path: String) = "$name – $path"
     fun remove(name: String) = "Remove “$name”?"
     const val REMOVE_WHAT = "FindAPage forgets the text of these documents. The PDFs themselves stay where they are."
     fun looking(found: Int, read: Int) = if (found == 0) LOOKING else "Looking for PDFs: %,d found".format(found) + if (read > 0) ", %,d read".format(read) else ""

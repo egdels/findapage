@@ -86,6 +86,7 @@ class SafFileSource(private val context: Context) : FileSource {
     }
 
     companion object {
+        private const val DEVICE = "com.android.externalstorage.documents/"
         private const val QUERIES_IN_FLIGHT = 8
 
         private val PROJECTION = arrayOf(
@@ -95,6 +96,10 @@ class SafFileSource(private val context: Context) : FileSource {
             Document.COLUMN_SIZE,
             Document.COLUMN_LAST_MODIFIED,
         )
+
+        /** Where it lies, for people: "/Documents/Letters", on a memory card
+         *  "1A2B-3C4D/Letters". Null for other apps' folders: their paths say nothing. */
+        fun where(path: String): String? = if (path.startsWith(DEVICE)) path.removePrefix(DEVICE).removePrefix("primary:").replaceFirst(":/", "/") else null
 
         /** Describes the tree the picker returned. */
         fun folder(tree: Uri): Folder {
@@ -106,3 +111,5 @@ class SafFileSource(private val context: Context) : FileSource {
         }
     }
 }
+
+fun Folder.where(): String? = SafFileSource.where(path)

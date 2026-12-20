@@ -51,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.schliweb.findapage.core.Document
@@ -148,7 +149,7 @@ private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen
             }
             LinearProgressIndicator({ it.read.toFloat() / it.total }, Modifier.fillMaxWidth())
         }
-        if (away.isNotEmpty()) Text(stringResource(R.string.folder_away, away.joinToString { it.name }), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+        if (away.isNotEmpty()) Text(stringResource(R.string.folder_away, away.joinToString { it.where() ?: it.name }), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
     }
     val found = results
     if (found == null) {
@@ -204,7 +205,12 @@ private fun FoldersMenu(folders: List<Folder>, scanning: Boolean, onAdd: () -> U
             )
             HorizontalDivider()
             for (folder in folders) DropdownMenuItem(
-                { Text(stringResource(R.string.remove_folder, folder.name)) },
+                {
+                    Column {
+                        Text(stringResource(R.string.remove_folder, folder.name))
+                        folder.where()?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }
+                    }
+                },
                 { open = false; leaving = folder },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_close), null) },
             )
@@ -215,7 +221,7 @@ private fun FoldersMenu(folders: List<Folder>, scanning: Boolean, onAdd: () -> U
         AlertDialog(
             onDismissRequest = { leaving = null },
             title = { Text(stringResource(R.string.remove_folder, folder.name)) },
-            text = { Text(stringResource(R.string.remove_folder_text)) },
+            text = { Text(listOfNotNull(folder.where(), stringResource(R.string.remove_folder_text)).joinToString("\n\n")) },
             confirmButton = { TextButton({ leaving = null; onRemove(folder) }) { Text(stringResource(R.string.remove)) } },
             dismissButton = { TextButton({ leaving = null }) { Text(stringResource(R.string.cancel)) } },
         )
@@ -263,6 +269,8 @@ private fun FoldersView(folders: List<Folder>, documents: List<Document>, onReco
                 for (folder in folders) {
                     val count = documents.count { Paths.isUnder(it.path, folder.path) }
                     Text(folder.name, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
+                    // Folders of the same name are told apart by it.
+                    folder.where()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }
                     Text(pluralStringResource(R.plurals.documents, count, count))
                 }
                 val count = silent.filterKeys { it != Silence.PARTLY }.values.sumOf { it.size }
