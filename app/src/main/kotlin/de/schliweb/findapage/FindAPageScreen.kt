@@ -58,7 +58,9 @@ import de.schliweb.findapage.core.Excerpt
 import de.schliweb.findapage.core.Folder
 import de.schliweb.findapage.core.Paths
 import de.schliweb.findapage.core.SearchQuery
-import de.schliweb.findapage.core.State
+import de.schliweb.findapage.core.Searching
+import de.schliweb.findapage.core.Silence
+import de.schliweb.findapage.core.silence
 import java.util.Date
 
 @Composable
@@ -217,7 +219,7 @@ private fun FoldersMenu(folders: List<Folder>, scanning: Boolean, onAdd: () -> U
 /** Words like those of the search, as the documents write them; a tap
  *  lets one count or takes it out again. */
 @Composable
-private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.Choice) -> Unit) {
+private fun Offers(results: Searching.Results, onChoose: (Searching.Choice) -> Unit) {
     if (results.choices.isEmpty()) return
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
         Text(
@@ -233,16 +235,6 @@ private fun Offers(results: SearchViewModel.Results, onChoose: (SearchViewModel.
 
 private const val MAX_CHIPS = 8
 
-/** Why a document cannot be searched. */
-private enum class Silence { WAITING, NO_TEXT, LOCKED, UNREADABLE, PARTLY }
-
-private fun silence(document: Document) = when (document.state) {
-    State.SEARCHABLE -> if (document.waitsForRecognition) Silence.PARTLY else null
-    State.NO_TEXT -> if (document.waitsForRecognition) Silence.WAITING else Silence.NO_TEXT
-    State.LOCKED -> Silence.LOCKED
-    State.UNREADABLE -> Silence.UNREADABLE
-}
-
 private val silences = listOf(
     Triple(Silence.WAITING, R.string.waiting, R.string.waiting_why),
     Triple(Silence.NO_TEXT, R.string.no_text, R.string.no_text_why),
@@ -255,7 +247,7 @@ private val silences = listOf(
 @Composable
 private fun FoldersView(folders: List<Folder>, documents: List<Document>, onRecognize: (() -> Unit)?, onOpen: (Document) -> Unit) {
     val silent = remember(documents) {
-        documents.filter { silence(it) != null }.sortedByDescending { it.modified }.groupBy(::silence)
+        documents.filter { it.silence != null }.sortedByDescending { it.modified }.groupBy { it.silence }
     }
     var unfolded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     LazyColumn(Modifier.fillMaxSize(), rememberLazyListState()) {

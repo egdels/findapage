@@ -25,10 +25,21 @@ happens on the device.
 
 Needs Android 15 or later, where the system can read the text of a PDF.
 
+## On the computer
+
+`desktop/` is the beginning of an app for macOS, Windows and Linux. It
+searches folders on the computer and on connected shares, such as a NAS.
+So far it has been tried on macOS only and reads no text off pictures.
+PDFs are opened by a separate process that on macOS has no access to the
+network or to your files.
+
+    ./gradlew :desktop:run         # needs JDK 25
+
 ## What is not protected
 
 The text of all documents lies unencrypted in the app's private storage,
-left out of backups. Whoever can use the unlocked device can search it.
+left out of backups. On a computer it lies in the folder for application
+data of your user account. Whoever can use the unlocked device can search it.
 
 ## Build
 
@@ -43,4 +54,7 @@ in `samples/` come from MakeACopy and are under the Apache License 2.0;
 they are not part of the app. The text recognition uses
 [NCNN](https://github.com/Tencent/ncnn) (BSD 3-Clause) and models of
 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (Apache License
-2.0), see `third_party_licenses/`.
+2.0), see `third_party_licenses/`. The desktop app uses
+[PDFium](https://pdfium.googlesource.com/pdfium/) (BSD 3-Clause and others,
+built by [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries))
+and [JavaFX](https://openjfx.io/) (GPL 2 with Classpath Exception).

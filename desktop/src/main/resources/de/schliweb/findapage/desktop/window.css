@@ -1,0 +1,65 @@
+/* Copyright (C) 2026 Christian Kierdorf
+   SPDX-License-Identifier: GPL-3.0-or-later */
+
+.window {
+    -brand: #1F5E5B; -screen: #F4F6F5; -paper: #FFFFFF; -ink: #1A1D1D; -muted: #5B6463;
+    -line: #C6CDCB; -error: #B3261E; -chosen: #D5E8E5; -back: #DDE2E0; -on-brand: #FFFFFF;
+    -fx-base: #ECEFEE; -fx-background: -screen; -fx-control-inner-background: -paper;
+    -fx-accent: -brand; -fx-focus-color: -brand; -fx-faint-focus-color: transparent; -fx-default-button: -brand;
+    -fx-font-size: 13px; -fx-background-color: -screen;
+}
+.window:dark {
+    -brand: #7CCBC4; -screen: #15191A; -paper: #1D2223; -ink: #E4E9E8; -muted: #A3ADAB;
+    -line: #3C4544; -error: #F2B8B5; -chosen: #24413E; -back: #0D1011; -on-brand: #0B2422;
+    -fx-base: #262C2C;
+}
+.window .label { -fx-text-fill: -ink; }
+.window .muted { -fx-text-fill: -muted; -fx-font-size: 12px; }
+.window .error { -fx-text-fill: -error; }
+.heading { -fx-font-size: 26px; -fx-font-weight: bold; }
+.welcome { -fx-padding: 24; }
+.welcome .label { -fx-text-alignment: center; }
+.side { -fx-padding: 12 8 8 12; }
+.text-field { -fx-background-color: -line, -paper; -fx-background-insets: 0, 1; -fx-background-radius: 8, 7; -fx-padding: 8 10; -fx-font-size: 15px;
+    -fx-text-fill: -ink; -fx-prompt-text-fill: -muted; -fx-highlight-fill: -brand; -fx-highlight-text-fill: -on-brand; }
+.text-field:focused { -fx-background-color: -brand, -paper; -fx-background-insets: -1, 1; }
+.count { -fx-font-weight: bold; }
+.progress-bar > .track { -fx-background-color: -line; -fx-background-radius: 2; -fx-background-insets: 0; }
+.progress-bar > .bar { -fx-background-color: -brand; -fx-background-radius: 2; -fx-background-insets: 0; -fx-padding: 2; }
+.progress-bar { -fx-pref-height: 4; -fx-min-height: 4; -fx-max-height: 4; }
+
+.button { -fx-background-color: -line, -paper; -fx-background-insets: 0, 1; -fx-background-radius: 7, 6; -fx-text-fill: -ink; -fx-padding: 7 16; }
+.button:hover { -fx-background-color: -line, -chosen; }
+.button:default { -fx-background-color: -brand; -fx-text-fill: -on-brand; -fx-font-weight: bold; }
+.button:focused { -fx-background-color: -ink, -paper; -fx-background-insets: -1, 1; }
+.button:default:focused { -fx-background-color: -ink, -brand; -fx-background-insets: -1, 1; }
+.button.icon { -fx-background-color: transparent; -fx-padding: 8; }
+.button.icon:hover { -fx-background-color: -chosen; -fx-background-insets: 0; }
+.shape { -fx-fill: -ink; }
+.chip { -fx-background-color: -line, -paper; -fx-background-insets: 0, 1; -fx-background-radius: 14, 13; -fx-text-fill: -ink; -fx-padding: 4 12; }
+.chip:selected { -fx-background-color: -brand, -chosen; }
+.chip:focused { -fx-background-color: -brand, -paper; -fx-background-insets: -1, 1; }
+.chip:selected:focused { -fx-background-color: -brand, -chosen; }
+
+.hits { -fx-background-color: transparent; -fx-padding: 0; -fx-background-insets: 0; }
+.list-cell { -fx-background-color: transparent; -fx-background-radius: 8; -fx-padding: 9 10; -fx-opacity: 1; }
+.list-cell:filled:hover { -fx-background-color: -paper; }
+.list-cell:filled:selected { -fx-background-color: -chosen; }
+.list-cell:disabled, .list-cell:disabled * { -fx-opacity: 1; }
+.list-cell:filled:disabled:hover { -fx-background-color: transparent; }
+.title { -fx-font-size: 17px; -fx-font-weight: bold; }
+.group, .doc { -fx-font-weight: bold; }
+.excerpt .plain { -fx-fill: -ink; }
+.excerpt .marked { -fx-fill: -brand; -fx-font-weight: bold; }
+
+.document { -fx-background-color: -back; }
+.bar { -fx-background-color: -screen; -fx-padding: 8 8 8 14; }
+.bar .name { -fx-font-weight: bold; }
+.split-pane, .scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; -fx-padding: 0; }
+.split-pane > .split-pane-divider { -fx-padding: 0 0.5; -fx-background-color: -line; }
+.scroll-bar, .scroll-bar .track { -fx-background-color: transparent; }
+.scroll-bar .thumb { -fx-background-color: -line; -fx-background-radius: 5; }
+.scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0 5; }
+.scroll-bar .increment-arrow, .scroll-bar .decrement-arrow { -fx-padding: 0; }
+.menu-bar { -fx-background-color: -screen; }
+.tooltip { -fx-font-size: 12px; }

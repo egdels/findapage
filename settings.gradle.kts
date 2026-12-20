@@ -21,3 +21,4 @@ rootProject.name = "FindAPage"
 include(":core")
 include(":app")
 include(":samples")
+include(":desktop")

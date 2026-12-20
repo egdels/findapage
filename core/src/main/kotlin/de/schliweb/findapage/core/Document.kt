@@ -40,6 +40,17 @@ data class Document(
     val name: String get() = Paths.lastComponent(path)
 }
 
+/** Why a document, or a part of it, cannot be searched. */
+enum class Silence { WAITING, NO_TEXT, LOCKED, UNREADABLE, PARTLY }
+
+val Document.silence: Silence?
+    get() = when (state) {
+        State.SEARCHABLE -> if (waitsForRecognition) Silence.PARTLY else null
+        State.NO_TEXT -> if (waitsForRecognition) Silence.WAITING else Silence.NO_TEXT
+        State.LOCKED -> Silence.LOCKED
+        State.UNREADABLE -> Silence.UNREADABLE
+    }
+
 /** What a [PdfReader] found in a file. */
 class PdfText(val state: State, val pages: List<String> = emptyList())
 
