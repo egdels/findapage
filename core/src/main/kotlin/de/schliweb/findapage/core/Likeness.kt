@@ -19,7 +19,7 @@ data class Similar(
  *
  * Where the documents have [query] as a word, it is no mistake, and only
  * its near relatives count: "Rechnung" is not to bring "Besprechung". The
- * limits were measured, measured on invented pages read with Tesseract.
+ * limits were measured on invented pages read with Tesseract.
  */
 fun similarWords(query: String, vocabulary: Vocabulary, go: () -> Boolean = { true }): List<Similar> {
     // Numbers are right or wrong, never alike.
