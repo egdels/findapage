@@ -1,0 +1,26 @@
+name: Tools for building NCNN
+description: >-
+  The cmake that releases are built with (scripts/build_ncnn.sh says why it matters), in NCNN_CMAKE.
+  With "windows", also llvm-mingw for the Windows library, in LLVM_MINGW, checked by its checksum.
+
+inputs:
+  windows:
+    description: Also fetch llvm-mingw (on Linux x64 only).
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/cmake"
+        "$RUNNER_TEMP/cmake/bin/pip" install --quiet cmake==3.31.6
+        echo "NCNN_CMAKE=$RUNNER_TEMP/cmake/bin/cmake" >> "$GITHUB_ENV"
+    - if: inputs.windows == 'true'
+      shell: bash
+      run: |
+        name=llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+        curl -sfL -o "$RUNNER_TEMP/mingw.tar.xz" "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$name.tar.xz"
+        echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  $RUNNER_TEMP/mingw.tar.xz" | sha256sum --check
+        tar -xJf "$RUNNER_TEMP/mingw.tar.xz" -C "$RUNNER_TEMP"
+        echo "LLVM_MINGW=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"

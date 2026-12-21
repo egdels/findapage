@@ -1,0 +1,12 @@
+name: The NDK releases are built with
+description: >-
+  The phone libraries depend on the NDK byte for byte, so it is one fixed version, in ANDROID_NDK_HOME.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=28.0.13004108
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"

@@ -52,6 +52,20 @@ Packages, each for the system it is built on:
     ./gradlew :desktop:portable    # Linux .tar.gz, Windows .zip, nothing to install
     ./gradlew :desktop:installer   # .dmg, .deb or .msi
 
+## Checking a download
+
+Releases are built and published by GitHub from this repository
+(`.github/workflows/release.yml`); only the Android app is signed. Every
+release has `SHA256SUMS` and a proof that GitHub built the files from here:
+
+    gh attestation verify <file> --repo egdels/findapage \
+        --signer-workflow egdels/findapage/.github/workflows/release.yml --source-ref refs/tags/v<version>
+    sha256sum --check --ignore-missing SHA256SUMS        (Windows: certutil -hashfile <file> SHA256)
+
+As the desktop packages are not signed, macOS opens the app only after
+"Open Anyway" under System Settings, Privacy & Security, and Windows asks
+under "More info".
+
 ## What is not protected
 
 The text of all documents lies unencrypted in the app's private storage,
