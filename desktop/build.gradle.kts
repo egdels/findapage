@@ -98,6 +98,42 @@ val checkNcnn = tasks.register("checkNcnn") {
         }
     }
 }
+/** The licence texts in one file, for "Licenses" in the app. */
+abstract class Notices : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val texts: ConfigurableFileCollection
+
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:Internal
+    abstract val base: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val folder: DirectoryProperty
+
+    @TaskAction
+    fun make() {
+        val root = base.get().asFile
+        val heading = "FindAPage ${version.get()}\nCopyright (C) 2026 Christian Kierdorf\n\n" +
+            "Free software under the GNU General Public License, version 3 or later, without any warranty. " +
+            "The source: https://github.com/egdels/findapage\n\nBelow: what FindAPage contains of others and their licences, then the GPL.\n"
+        val text = texts.joinToString("", heading) { "\n\n==== ${it.relativeTo(root).invariantSeparatorsPath} ====\n\n" + it.readText().trim() + "\n" }
+        folder.file("licenses.txt").get().asFile.writeText(text)
+    }
+}
+
+val licenses = rootProject.layout.projectDirectory.dir("third_party_licenses")
+val notices = tasks.register<Notices>("notices") {
+    val overview = licenses.file("README.md").asFile
+    texts.from(overview, licenses.asFileTree.files.filter { it != overview && it.name != "SHA256SUMS" }.sortedBy { it.invariantSeparatorsPath }, rootProject.file("LICENSE"))
+    version = providers.gradleProperty("desktopVersion")
+    base = rootProject.layout.projectDirectory
+    folder = layout.buildDirectory.dir("notices")
+}
+sourceSets.main { resources.srcDir(notices) }
+
 val properties = mapOf(
     "findapage.pdfium" to pdfium,
     "findapage.ncnn.library" to ncnnFolder.file(ncnnName).asFile.path,
@@ -144,6 +180,8 @@ val parts = tasks.register<Sync>("parts") {
     from(tasks.jar, others, fetchPdfium)
     from(ncnnFolder) { include(ncnnName) }
     from(models) { into("paddleocr") }
+    from(licenses) { into("legal") }
+    from(rootProject.file("LICENSE")) { into("legal") }
     into(layout.buildDirectory.dir("parts"))
 }
 

@@ -66,3 +66,4 @@
 .scroll-bar .increment-arrow, .scroll-bar .decrement-arrow { -fx-padding: 0; }
 .menu-bar { -fx-background-color: -screen; }
 .tooltip { -fx-font-size: 12px; }
+.licenses { -fx-font-family: monospace; -fx-font-size: 12px; -fx-text-fill: -ink; }

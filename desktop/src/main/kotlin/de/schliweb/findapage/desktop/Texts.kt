@@ -28,6 +28,7 @@ object Texts {
     const val NEXT_HIT = "Next hit"
     const val READ_NOW = "Read now"
     const val STOP = "Stop"
+    const val LICENSES = "Licenses"
     const val ALREADY = "FindAPage is running already."
 
     fun folder(name: String, path: String) = "$name – $path"

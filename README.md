@@ -79,3 +79,8 @@ they are not part of the app. The text recognition uses
 [PDFium](https://pdfium.googlesource.com/pdfium/) (BSD 3-Clause and others,
 built by [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries))
 and [JavaFX](https://openjfx.io/) (GPL 2 with Classpath Exception).
+
+`third_party_licenses/README.md` lists every part of others in the apps
+with its licence. Both apps show all these texts under "Licenses" (on the
+phone in the menu, on the computer under Help), and the desktop packages
+carry them as files in `legal/`.

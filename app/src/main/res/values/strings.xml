@@ -52,6 +52,7 @@
     <string name="unfold">Show the documents</string>
     <string name="fold">Hide the documents</string>
     <string name="locked_page">This document needs a password.</string>
+    <string name="licenses">Licenses</string>
     <string name="open_elsewhere">Open in another app</string>
     <plurals name="documents">
         <item quantity="one">%1$d document</item>

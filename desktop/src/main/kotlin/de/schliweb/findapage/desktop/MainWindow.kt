@@ -12,6 +12,7 @@ import de.schliweb.findapage.core.Silence
 import de.schliweb.findapage.core.silence
 import javafx.geometry.Pos
 import javafx.scene.Node
+import javafx.scene.Scene
 import javafx.scene.control.Alert
 import javafx.scene.control.Button
 import javafx.scene.control.ButtonBar
@@ -25,6 +26,7 @@ import javafx.scene.control.MenuItem
 import javafx.scene.control.ProgressBar
 import javafx.scene.control.SeparatorMenuItem
 import javafx.scene.control.SplitPane
+import javafx.scene.control.TextArea
 import javafx.scene.control.TextField
 import javafx.scene.control.ToggleButton
 import javafx.scene.input.KeyCode
@@ -39,6 +41,7 @@ import javafx.scene.layout.VBox
 import javafx.scene.text.Text
 import javafx.scene.text.TextFlow
 import javafx.stage.DirectoryChooser
+import javafx.stage.Stage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -179,12 +182,25 @@ class MainWindow(private val desk: Desk, private val scope: CoroutineScope, open
                 "View", null, item("Find", "Shortcut+F", ::focusSearch), item(Texts.NEXT_HIT, "Shortcut+G") { view.step(1) }, item(Texts.PREVIOUS_HIT, "Shortcut+Shift+G") { view.step(-1) },
                 SeparatorMenuItem(), item("Larger", "Shortcut+Plus", view::zoomIn), item("Smaller", "Shortcut+Minus", view::zoomOut), item("Fit width", "Shortcut+0", view::fit),
             ),
+            Menu("Help", null, item(Texts.LICENSES, null, ::showLicenses)),
         ).apply { isUseSystemMenuBar = true }
     }
 
     private fun choose() {
         val shares = File("/Volumes").takeIf { it.isDirectory && desk.contents.value.folders.isEmpty() && (it.list()?.size ?: 0) > 1 }
         DirectoryChooser().apply { title = Texts.CHOOSE; initialDirectory = shares }.showDialog(scene.window)?.let { desk.add(it.toPath()) }
+    }
+
+    /** FindAPage's licence and those of the parts of others it contains. */
+    private fun showLicenses() {
+        val text = MainWindow::class.java.getResource("/licenses.txt")?.readText() ?: return
+        val area = TextArea(text).apply { isEditable = false; styleClass += "licenses" }
+        Stage().apply {
+            initOwner(scene.window)
+            title = Texts.LICENSES
+            scene = Scene(BorderPane(area).apply { styleClass += "window"; stylesheets += this@MainWindow.stylesheets }, 720.0, 640.0)
+            show()
+        }
     }
 
     /** Asked because "remove" may sound like deleting the files. */

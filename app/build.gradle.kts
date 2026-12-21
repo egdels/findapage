@@ -74,6 +74,43 @@ val checkNcnn = tasks.register("checkNcnn") {
 }
 tasks.named("preBuild") { dependsOn(checkNcnn) }
 
+/** The licence texts in one file, for "Licenses" in the app. */
+abstract class Notices : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val texts: ConfigurableFileCollection
+
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:Internal
+    abstract val base: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val folder: DirectoryProperty
+
+    @TaskAction
+    fun make() {
+        val root = base.get().asFile
+        val heading = "FindAPage ${version.get()}\nCopyright (C) 2026 Christian Kierdorf\n\n" +
+            "Free software under the GNU General Public License, version 3 or later, without any warranty. " +
+            "The source: https://github.com/egdels/findapage\n\nBelow: what FindAPage contains of others and their licences, then the GPL.\n"
+        val text = texts.joinToString("", heading) { "\n\n==== ${it.relativeTo(root).invariantSeparatorsPath} ====\n\n" + it.readText().trim() + "\n" }
+        folder.file("licenses.txt").get().asFile.writeText(text)
+    }
+}
+
+val notices = tasks.register<Notices>("notices") {
+    val licenses = rootProject.layout.projectDirectory.dir("third_party_licenses")
+    texts.from(listOf("README.md", "Apache-2.0.txt", "ncnn/LICENSE.txt", "paddleocr/README.md").map(licenses::file), rootProject.file("LICENSE"))
+    version = appVersion
+    base = rootProject.layout.projectDirectory
+    folder = layout.buildDirectory.dir("notices")
+}
+androidComponents {
+    onVariants { it.sources.assets?.addGeneratedSourceDirectory(notices, Notices::folder) }
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(libs.kotlinx.coroutines.android)

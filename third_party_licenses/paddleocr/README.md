@@ -2,8 +2,8 @@
 
 The text detector and recogniser in `app/src/main/assets/paddleocr`,
 converted to NCNN's format. Copyright (c) PaddlePaddle Authors.
-Licensed under the Apache License, Version 2.0 (`LICENSE-Apache-2.0.txt`
-in this directory), separately from the GPL-3.0-or-later that covers
+Licensed under the Apache License, Version 2.0 (`Apache-2.0.txt`
+one directory up), separately from the GPL-3.0-or-later that covers
 FindAPage's code. The conversion does not change the licence.
 
 - Source of weights and dictionaries:

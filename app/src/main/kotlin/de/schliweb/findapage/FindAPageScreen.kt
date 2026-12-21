@@ -189,6 +189,7 @@ private fun SearchScreen(model: SearchViewModel, onAddFolder: () -> Unit, onOpen
 private fun FoldersMenu(folders: List<Folder>, scanning: Boolean, onAdd: () -> Unit, onRescan: () -> Unit, onRemove: (Folder) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf<Folder?>(null) }
+    var licenses by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
@@ -214,8 +215,11 @@ private fun FoldersMenu(folders: List<Folder>, scanning: Boolean, onAdd: () -> U
                 { open = false; leaving = folder },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_close), null) },
             )
+            HorizontalDivider()
+            DropdownMenuItem({ Text(stringResource(R.string.licenses)) }, { open = false; licenses = true })
         }
     }
+    if (licenses) Licenses { licenses = false }
     // Asked because "remove" may sound like deleting the files.
     leaving?.let { folder ->
         AlertDialog(
