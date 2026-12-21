@@ -32,6 +32,9 @@ the computer and on connected shares, such as a NAS, and reads the newest
 files first. Text is read off pictures while the computer is plugged in,
 or at once when asked to.
 
+![FindAPage on a computer: hits for "rechnung" on the left, the page with
+the hit marked on the right](docs/desktop.png)
+
 PDFs are opened by separate processes that get no file name, only the
 pieces of the file they ask for. They cannot reach the network or the
 user's files: on macOS through `sandbox-exec`, on Linux through seccomp
