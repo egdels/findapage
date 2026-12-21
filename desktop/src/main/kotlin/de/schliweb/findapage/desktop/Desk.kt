@@ -264,7 +264,8 @@ class Desk(directory: Path) : AutoCloseable {
             val system = System.getProperty("os.name").lowercase()
             return when {
                 "mac" in system -> Path.of(home, "Library", "Application Support", "FindAPage")
-                "win" in system -> Path.of(System.getenv("LOCALAPPDATA") ?: (home + File.separator + "AppData" + File.separator + "Local"), "FindAPage")
+                // Not LOCALAPPDATA\\FindAPage: the installer puts the app there.
+                "win" in system -> Path.of(System.getenv("LOCALAPPDATA") ?: (home + File.separator + "AppData" + File.separator + "Local"), "Schliweb", "FindAPage")
                 else -> Path.of(System.getenv("XDG_DATA_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.local/share", "findapage")
             }
         }
