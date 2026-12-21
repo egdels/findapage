@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Christian Kierdorf
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Puts FindAPage into the menu of the system, with its icon, for this user only:
 #   ./menu-entry.sh           after unpacking, and again when the folder was moved
 #   ./menu-entry.sh --remove  takes it out again

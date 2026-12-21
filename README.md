@@ -27,14 +27,27 @@ Needs Android 15 or later, where the system can read the text of a PDF.
 
 ## On the computer
 
-`desktop/` is the beginning of an app for macOS, Windows and Linux. It
-searches folders on the computer and on connected shares, such as a NAS.
-So far it has been tried on macOS only. Text is read off pictures while the
-computer is plugged in, or at once when asked to. PDFs are opened by a separate process that on macOS has no access to the
-network or to your files.
+`desktop/` is an app for macOS, Linux and Windows. It searches folders on
+the computer and on connected shares, such as a NAS, and reads the newest
+files first. Text is read off pictures while the computer is plugged in,
+or at once when asked to.
 
-    scripts/build_ncnn.sh desktop  # needs cmake
+PDFs are opened by separate processes that get no file name, only the
+pieces of the file they ask for. They cannot reach the network or the
+user's files: on macOS through `sandbox-exec`, on Linux through seccomp
+and Landlock, on Windows in an AppContainer. Where the system offers none
+of that (an old Linux kernel, Windows as SYSTEM), they run without.
+
+Linux and Windows were tried on ARM only.
+
+    scripts/build_ncnn.sh desktop  # once, for this computer; needs cmake
     ./gradlew :desktop:run         # needs JDK 25
+
+Packages, each for the system it is built on:
+
+    ./gradlew :desktop:appImage    # a folder, desktop/build/image
+    ./gradlew :desktop:portable    # Linux .tar.gz, Windows .zip, nothing to install
+    ./gradlew :desktop:installer   # .dmg, .deb or .msi
 
 ## What is not protected
 
@@ -42,11 +55,18 @@ The text of all documents lies unencrypted in the app's private storage,
 left out of backups. On a computer it lies in the folder for application
 data of your user account. Whoever can use the unlocked device can search it.
 
+On the phone the PDFs are read in the app's own process, not in one that
+is shut in as on a computer: a hostile file can crash the app or hold up
+a scan.
+
 ## Build
 
     git submodule update --init
     scripts/build_ncnn.sh          # needs the NDK and cmake
-    ./gradlew :core:test :app:assembleDebug
+    ./gradlew :core:test :app:assembleDebug   # needs JDK 21
+
+Without an Android SDK the build leaves the app out, and the desktop app
+can be built alone.
 
 ## License
 
