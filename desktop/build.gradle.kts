@@ -128,7 +128,7 @@ val licenses = rootProject.layout.projectDirectory.dir("third_party_licenses")
 val notices = tasks.register<Notices>("notices") {
     val overview = licenses.file("README.md").asFile
     texts.from(overview, licenses.asFileTree.files.filter { it != overview && it.name != "SHA256SUMS" }.sortedBy { it.invariantSeparatorsPath }, rootProject.file("LICENSE"))
-    version = providers.gradleProperty("desktopVersion")
+    version = providers.gradleProperty("appVersion")
     base = rootProject.layout.projectDirectory
     folder = layout.buildDirectory.dir("notices")
 }
@@ -244,7 +244,7 @@ val jmods = tasks.register<MakeJmods>("jmods") {
     jdk = jdkHome.path
     folder = layout.buildDirectory.dir("jmods")
 }
-val desktopVersion = providers.gradleProperty("desktopVersion").get()
+val appVersion = providers.gradleProperty("appVersion").get()
 val processor = if (arm) "arm64" else "x86_64"
 val icon = file("packaging/icon." + if (isMac) "icns" else if (isWindows) "ico" else "png").path
 
@@ -262,7 +262,7 @@ fun jpackage(name: String, type: String, folder: String, more: List<String> = em
     }
     commandLine(
         listOf(
-            "$jdkHome/bin/jpackage", "--type", type, "--name", "FindAPage", "--app-version", desktopVersion, "--vendor", "Schliweb",
+            "$jdkHome/bin/jpackage", "--type", type, "--name", "FindAPage", "--app-version", appVersion, "--vendor", "Schliweb",
             "--description", "Finds words in scanned PDFs", "--icon", icon, "--dest", before.path,
             "--input", layout.buildDirectory.dir("parts").get().asFile.path, "--main-jar", tasks.jar.get().archiveFileName.get(), "--main-class", appMain,
             "--module-path", layout.buildDirectory.dir("jmods").get().asFile.path, "--add-modules", "javafx.controls,jdk.localedata",
@@ -309,7 +309,7 @@ if (isWindows) {
     tasks.register<Zip>("portable") {
         from(appImage)
         from(bat) { into("FindAPage") }
-        archiveFileName = "FindAPage-$desktopVersion-windows-$processor.zip"
+        archiveFileName = "FindAPage-$appVersion-windows-$processor.zip"
         destinationDirectory = layout.buildDirectory.dir("portable")
     }
 } else if (!isMac) {
@@ -319,7 +319,7 @@ if (isWindows) {
         // Else the programs inside cannot be started.
         useFileSystemPermissions()
         compression = Compression.GZIP
-        archiveFileName = "FindAPage-$desktopVersion-linux-$processor.tar.gz"
+        archiveFileName = "FindAPage-$appVersion-linux-$processor.tar.gz"
         destinationDirectory = layout.buildDirectory.dir("portable")
     }
 }

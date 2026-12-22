@@ -1,5 +1,5 @@
-# A tag such as v0.1.0 makes a release with packages for Android, Windows, Linux and macOS; one with
-# a dash, such as v0.1.0-rc1, a pre-release. Started by hand it only builds and signs, to try that out.
+# A tag such as v1.0.0 makes a release with packages for Android, Windows, Linux and macOS; one with
+# a dash, such as v1.0.0-rc1, a pre-release. Started by hand it only builds and signs, to try that out.
 #
 # The signing key is only in the job "sign", which runs nothing from the project or its build tools.
 # It belongs to the environment "release", which only main and tags may use, after being asked; see

@@ -9,7 +9,7 @@ plugins {
 }
 
 // versionCode derived from the version in gradle.properties:
-// "0.1.0" -> 100, "1.2.3" -> 10203.
+// "1.0.0" -> 10000, "1.2.3" -> 10203.
 val appVersion = providers.gradleProperty("appVersion").get()
 val versionParts = appVersion.split('.').map { it.toInt() }
 
