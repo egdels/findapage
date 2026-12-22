@@ -41,7 +41,9 @@ user's files: on macOS through `sandbox-exec`, on Linux through seccomp
 and Landlock, on Windows in an AppContainer. Where the system offers none
 of that (an old Linux kernel, Windows as SYSTEM), they run without.
 
-Linux and Windows were tried on ARM only.
+Linux and Windows were tried on ARM only. The Linux packages need a
+system like Ubuntu 22.04 or newer, on ARM Ubuntu 24.04 or newer: JavaFX
+there needs glibc 2.38.
 
     scripts/build_ncnn.sh desktop  # once, for this computer; needs cmake
     ./gradlew :desktop:run         # needs JDK 25
