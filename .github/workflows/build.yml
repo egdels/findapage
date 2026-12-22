@@ -65,7 +65,7 @@ jobs:
           name: ncnn-win-x64
           path: desktop/native/win-x64
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y fakeroot xvfb libgtk-3-0
+        run: sudo apt-get update && sudo apt-get install -y fakeroot xvfb libgtk-3-0 libxtst6 libxxf86vm1 libgl1 # the ARM image lacks what JavaFX needs besides GTK
       - if: runner.os == 'Linux'
         run: xvfb-run -a ./gradlew :core:build :desktop:build :desktop:installer :desktop:portable -Ptrial=${{ github.workspace }}/build/trial
       - if: runner.os == 'Windows'
