@@ -8,5 +8,6 @@ runs:
     - shell: bash
       run: |
         version=28.0.13004108
-        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
+        # The licences are accepted on the runners already; "yes |" would fail the step under pipefail.
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
